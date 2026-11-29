@@ -1,0 +1,80 @@
+{
+ "generatedAt": "2026-11-29T03:03:46.966832+00:00",
+ "defaultProfile": {
+  "id": "standard-6-5-weth",
+  "label": "Standard target \u2014 6.5 WETH",
+  "quoteSymbol": "WETH",
+  "quoteDecimals": 18,
+  "targetHuman": "6.5",
+  "migrationQuoteThresholdRaw": "6500000000000000000",
+  "metric": "net quote reserve on the curve",
+  "registeredConfigId": null,
+  "status": "proposal \u2014 no Config registered yet; registration needs operator wallet review and signature"
+ },
+ "approvedScope": "The owner approved 6.5 WETH as the recommended default graduation target. This approval selects no Config ID, recipient, fee split, supply allocation, LP lock ratio or mainnet deployment.",
+ "blockedConfig": {
+  "chainId": 91342,
+  "registry": "0x6d043014972b87406C4757a5f2d655A24e0b0aF9",
+  "configId": 6,
+  "configHash": "0x6048908774397e0691bb0e19f72dabb790eb0d892d6081d3622b39e7f738e667",
+  "reason": "Reached its 0.05 WETH target but cannot graduate: curve sold all 1,000,000,000 base tokens yet needs another 333,333,333.342095747 tokens for its concentrated graduation pool; only 2 raw base units left, 0.05 WETH, status 2, no canonical pool; migrate reverts MigrationNotReady (canonical block 41665456).",
+  "enforcedIn": [
+   "lib/graduation.ts qualifiesAsStandard()",
+   "lib/graduation.ts isBlockedConfig()",
+   "app/api/launch/policy/route.ts",
+   "create wizard policy step + draft revalidation"
+  ]
+ },
+ "proposalReconciliation": {
+  "totalSupplyRaw": "1000000000000000000",
+  "decimals": 9,
+  "saleAllocationRaw": "800000000000000000",
+  "migrationBaseRequiredRaw": "150000000000000000",
+  "lockedBaseTotalRaw": "50000000000000000",
+  "quoteCapacityRaw": "7000000000000000000",
+  "migrationQuoteRequiredRaw": "6400000000000000000",
+  "migrationFeeRaw": "100000000000000000",
+  "checks": [
+   "totalSupply >= sale + migrationBase + locked: 1000000000 >= 1000000000 OK",
+   "migrationBaseRequired > 0 OK",
+   "net quote after fee 6.9 WETH >= 6.4 WETH required OK",
+   "quote capacity 7 WETH >= Standard 6.5 WETH target OK"
+  ],
+  "verdict": "PASS (proposal math; on-chain registration still requires operator review + signature)"
+ },
+ "cases": [
+  {
+   "case": "default 6.5 WETH in UI and downloads",
+   "result": "PASS \u2014 prefilled in create wizard policy step and operator Configs tab"
+  },
+  {
+   "case": "18-decimal raw conversion",
+   "result": "PASS \u2014 6500000000000000000 raw units, bigint arithmetic in lib/amounts.ts"
+  },
+  {
+   "case": "Config #6 rejection",
+   "result": "PASS \u2014 blocked in planner, Create path and draft revalidation even if enabled"
+  },
+  {
+   "case": "zero-threshold missing migration inventory",
+   "result": "PASS \u2014 reconcileCurveBudget returns ZERO_MIGRATION_BASE"
+  },
+  {
+   "case": "valid reserved-base policy",
+   "result": "PASS \u2014 standardPolicyProposal() reconciles"
+  },
+  {
+   "case": "below-target preset renamed Standard",
+   "result": "BLOCKED by design \u2014 qualifiesAsStandard() requires exact 6500000000000000000 raw units"
+  },
+  {
+   "case": "Config #10 as automatic replacement",
+   "result": "NOT DONE \u2014 #10 is not substituted; its historical testnet success does not qualify the 6.5 WETH profile"
+  },
+  {
+   "case": "live 6.5 WETH raise proof",
+   "result": "BLOCKED \u2014 fixture/offline planning does not prove a real raise; needs a registered Config + live curve (owner action)"
+  }
+ ],
+ "liveBlocker": "No Config matching the Standard profile is registered yet. Live Create stays unavailable until the operator reviews and signs a reconciled Config registration; DEMO creation remains usable."
+}

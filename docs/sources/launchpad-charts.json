@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-11-01",
+  "sdk": "0.3.9",
+  "status": "Application chart implementation requirements; no licensed library is bundled and no live chart qualification is implied",
+  "requestedEngine": "tradingview-advanced-charts",
+  "previewEngineWithoutAdvancedAccess": "tradingview-lightweight-charts",
+  "selectionPolicy": "Use TradingView Advanced Charts as the requested full token-detail chart. If the owner has not supplied authorized access/assets, keep that integration SETUP_REQUIRED_ADVANCED_CHARTS_ACCESS and render an explicitly labeled TradingView Lightweight Charts preview using the same application data adapter. Lightweight Charts is a separate TradingView product with a smaller feature set; it is not evidence Advanced Charts passed.",
+  "requirements": [
+    {
+      "id": "official-engine",
+      "title": "Choose the actual TradingView product",
+      "requirement": "Implement a client-only TradingViewChart boundary with an explicit engine/capability state. Advanced Charts uses the owner-authorized official distribution, version and types. Do not fetch leaked libraries, scrape a competitor iframe, install an unverified lookalike package or commit restricted library files to the public project/examples. Record the approved asset provisioning/build recipe without credentials. For the immediate preview, pin the official lightweight-charts package and preserve its NOTICE, required attribution and TradingView link. Keep required attribution visible; owner-selected theme tokens style the surrounding app."
+    },
+    {
+      "id": "custom-data",
+      "title": "Connect this launchpad’s own data",
+      "requirement": "Use a custom datafeed for GIWA tokens. TradingView hosted widgets cannot accept this app’s custom OHLCV; a tv.js widget showing an unrelated listed asset is not a solution. Chart libraries do not provide Ammora token history. Implement a typed application adapter over the configured indexed data service or bounded reviewed-factory discovery/history, keeping DEMO fixtures separate. A TradingView subscription is not token-data provisioning. Never fund unbounded external crawlers to populate charts."
+    },
+    {
+      "id": "chart-layout",
+      "title": "Build the complete chart workspace",
+      "requirement": "Default to candlesticks plus volume in token detail, with supported 1m/5m/15m/1h/4h/1D resolutions, crosshair OHLC/time/volume readout, zoom/pan, fit/reset and fullscreen. Show price/market-cap and quote/USD choices only when sourced. For Advanced Charts, wire its real chart-type, indicator/study and drawing controls; preserve supported layout preferences. Pine Script execution, premium TradingView account features and broker/order execution are not implied. Lightweight preview gets actual candle/line, volume, interval and navigation controls; unsupported studies/drawing tools explain the selected engine instead of pretending to work."
+    },
+    {
+      "id": "symbol-identity",
+      "title": "Keep each chart tied to the exact asset",
+      "requirement": "A dataset key includes chainId, token address, quote asset, venue/pool or curve, metric, denomination and resolution. Resolve duplicate names/tickers by contract identity. Label source, units, timezone, freshness and coverage. Historical market-cap conversion needs the relevant supply definition; USD conversion needs a sourced historical rate. Show unavailable conversion explicitly. After graduation retain the token URL, disclose curve/pool provenance and missing history; do not silently splice incompatible venues, prices or units."
+    },
+    {
+      "id": "advanced-datafeed",
+      "title": "Implement the Advanced Charts Datafeed API",
+      "requirement": "Implement onReady, searchSymbols, resolveSymbol, getBars, subscribeBars and unsubscribeBars against the approved library version. Advertise only supported resolutions/capabilities and correct 24x7-session, timezone and price-format metadata. History respects the requested range/countBack, returns ordered unique bars and signals noData when exhausted. Callbacks and error handling follow the official version’s requirements. Isolate each subscriberUID/dataset, remove obsolete listeners and reject stale responses after token/interval changes; changing one chart must not push bars into another."
+    },
+    {
+      "id": "bars-and-streams",
+      "title": "Normalize history and realtime safely",
+      "requirement": "Aggregate verified trades with explicit time-bucket, ordering, price and volume definitions, deduplication and historical pagination. Validate OHLC bounds, finite display values and nonnegative volume. Keep raw financial arithmetic exact; convert only validated chart-display values. Advanced Charts bar.time uses UTC milliseconds; Lightweight Charts intraday timestamps use UTC seconds, with conversion at the adapter boundary. Advanced Datafeed period ranges use seconds; daily bars align to 00:00 UTC. Update only the current bar or append a later one; historical corrections/reorgs reset/refetch the affected range. Reconnect backfills missed events. Empty history, no trades, unavailable data and feed errors are distinct; no invented candles, silent fixture fallback or endless getBars retry."
+    },
+    {
+      "id": "react-mobile",
+      "title": "Handle React, phones and chart lifecycle",
+      "requirement": "Create chart/widget only after the client container is mounted; no browser APIs at server/module scope. Use the pinned version’s actual APIs, a ResizeObserver and complete widget/subscription/observer cleanup, including React strict-mode remount. Keep owner theme and chart attribution consistent. At 360/390px controls remain reachable, gestures do not trap page scrolling and fullscreen restores focus. Provide a textual OHLC summary/table and keyboard-accessible surrounding controls. Do not rebuild the whole widget on each tick or let a sticky trade panel cover it."
+    },
+    {
+      "id": "failure-and-evidence",
+      "title": "Report the engine and real readiness honestly",
+      "requirement": "Provide loading, insufficient/no history, stale/offline, invalid symbol, data-service failure/retry and missing Advanced assets/access states. Do not leave a blank iframe. In clearly labeled DEMO, use deterministic candles for two distinct tokens through the same adapter as live mode. Record docs/chart-coverage.json with engine/version, access/attribution status, source and symbol identity, interval/mode, expected/observed behavior, browser screenshot and console outcome. Actual Advanced assets/rendering and live data are separate gates; screenshots of a line mockup or Lightweight preview do not pass them."
+    }
+  ],
+  "acceptanceCases": [
+    "Load two distinct tokens, including a graduated asset, and verify candle/OHLC/volume identity, data provenance and source units. A generic BTC/ETH widget cannot pass.",
+    "Switch 1m/5m/1h/1D, candle/line and supported metric/denomination; validate aggregation, UTC units, supported capabilities and historical pagination/noData.",
+    "Switch token A→B while A history/realtime callbacks are pending; B must receive only B data. Unsubscribe/remount and verify no leaked subscriptions or duplicate widgets.",
+    "Apply same-bucket updates, next-bucket trades, duplicate logs, out-of-order history and a historical correction/reorg; verify ordering, reset/backfill and absence of time-violation errors.",
+    "Inspect crosshair readout, volume, zoom/pan/fit, fullscreen and actual Advanced indicator/drawing actions where authorized. Test loading/empty/stale/error and missing-access recovery without fabricated data.",
+    "Check desktop and 360/390px phone layout, resize, theme switch, accessibility summary, focus restore and visible attribution; no blank chart, clipped toolbar or obstructed trade action.",
+    "Publish separate results for Lightweight demo, authorized Advanced rendering and live indexed history. Keep access/assets or live-service gaps BLOCKED; they cannot be waived by a screenshot or package install."
+  ],
+  "references": [
+    {
+      "title": "TradingView Advanced Charts quick start and official access",
+      "url": "https://www.tradingview.com/charting-library-docs/latest/quick-start/"
+    },
+    {
+      "title": "TradingView custom datafeed overview",
+      "url": "https://www.tradingview.com/charting-library-docs/latest/connecting_data/"
+    },
+    {
+      "title": "Advanced Charts required Datafeed methods",
+      "url": "https://www.tradingview.com/charting-library-docs/latest/connecting_data/datafeed-api/required-methods/"
+    },
+    {
+      "title": "Advanced Charts realtime subscription isolation",
+      "url": "https://www.tradingview.com/charting-library-docs/latest/connecting_data/datafeed-api/datafeed-subscriptions/"
+    },
+    {
+      "title": "Advanced Charts datafeed issues and ordering",
+      "url": "https://www.tradingview.com/charting-library-docs/latest/connecting_data/Datafeed-Issues/"
+    },
+    {
+      "title": "Lightweight Charts installation and attribution",
+      "url": "https://tradingview.github.io/lightweight-charts/docs"
+    },
+    {
+      "title": "TradingView hosted-widget custom-data limits",
+      "url": "https://www.tradingview.com/widget-docs/faq/data/"
+    }
+  ]
+}

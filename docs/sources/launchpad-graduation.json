@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-11-17",
+  "status": "User-approved recommended target for generated policy proposals; not an existing on-chain Config or mainnet release",
+  "defaultProfile": {
+    "id": "standard-6-5-weth",
+    "label": "Standard target — 6.5 WETH",
+    "quoteSymbol": "WETH",
+    "quoteDecimals": 18,
+    "targetHuman": "6.5",
+    "migrationQuoteThresholdRaw": "6500000000000000000",
+    "metric": "net quote reserve on the curve",
+    "recommended": true,
+    "registeredConfigId": null
+  },
+  "approvalScope": "The user approved 6.5 WETH as the recommended default graduation target. This approval selects no Config ID, recipient, fee split, supply allocation, LP lock ratio or mainnet deployment. Preserve separately reviewed policies and authorities.",
+  "requirements": [
+    {
+      "title": "Reject the known non-graduating policy before token creation",
+      "requirement": "Block chain 91342 / Registry 0x6d043014972b87406C4757a5f2d655A24e0b0aF9 / Config 6 / hash 0x6048908774397e0691bb0e19f72dabb790eb0d892d6081d3622b39e7f738e667 in the real planner/Create path and saved-draft/import revalidation, even when enabled. Display a clear operator setup action. Do not silently switch to #10: its historical testnet success does not qualify a different owner policy or the 6.5 WETH target. Read https://docs.ammora.org/ai/launchpad-graduation-safety.md."
+    },
+    {
+      "title": "Prefill the commercial target without adopting a test Config",
+      "requirement": "Offer Standard target — 6.5 WETH as the default policy proposal in operator setup and the clearly labeled DEMO creation flow. Represent it exactly as migrationQuoteThresholdRaw = \"6500000000000000000\" for a verified 18-decimal WETH quote asset; financial arithmetic uses bigint. This is net quote reserve required on the curve, not market cap, cumulative trading volume, a native-ETH balance, total user spend including trade fees, or the exact quote amount deposited in the final pool after migration fees. Ordinary token creators use the operator-published policy without choosing contract fields. Do not silently replace this recommendation with a tiny example target."
+    },
+    {
+      "title": "Keep recommendations separate from registered policy identity",
+      "requirement": "A Config discovered on-chain is not automatically approved by this owner. Do not hard-code example Config #4/#5 as quick-graduation defaults or call Config #6 a universally approved Standard. Match chain + registry + configId + configHash, quote identity/decimals and the actual 6.5 WETH threshold before presenting an existing Config as this recommended profile. Do not relabel an existing 0.0005/0.05 WETH Config as 6.5 WETH or overwrite live progress displays. If no matching reviewed Config exists, prepare a new consistent Config proposal and wallet review through the supported flow; require the actual operator authorization/signature before registration. Missing policy leaves live Create unavailable while DEMO remains usable. Existing immutable Configs and tokens stay unchanged."
+    },
+    {
+      "title": "Reconcile the curve and migration budgets together",
+      "requirement": "Build or validate the complete policy for the 6.5 WETH target: total supply and decimals, sale/locked/migration allocations, start and terminal prices, curve segments and full-curve quote capacity, migration fee and net quote, destination model/range/liquidity, base budget and rounding/remainders. Use verified installed SDK exports or explicitly reviewed application math; do not assume an unpublished monorepo builder is in the pinned public SDK. A threshold-only edit to a tiny test curve can be unreachable and is not a valid upgrade. Prove the curve can collect the selected target within its sale allocation and that the post-migration pool can be initialized at the reconciled terminal price. Do not copy Baekho/tAMM recipient addresses, fees, supply allocations or LP lock ratios merely because the target has the same size. Preserve separately approved terms; request a missing owner choice in plain language instead of inventing one. Require totalSupply >= worstCaseCurveBaseSold + grossMigrationBaseRequired + lockedBaseTotal and post-fee quote >= grossMigrationQuoteRequired. When migrationBaseThreshold is zero, include the derived nonzero destination base, never zero. Test maximum/final/multiple fills and rounding, each offered destination, and both internal reserves and actual balances. Treat SDK/registry structural validity as insufficient."
+    },
+    {
+      "title": "Show actual progress and separate readiness from graduation",
+      "requirement": "Read the actual selected curve and generation-specific SDK state. For a nonzero migrationQuoteThreshold, use quoteReserve against that threshold and show current / 6.5 WETH / remaining only when that is the curve actual target. Existing launches retain their actual targets. Verify WETH identity/decimals and display WETH as WETH; native-ETH wrapping is a separate step. USD values are sourced estimates, never the on-chain trigger. If another explicitly selected policy uses price-target fallback, preserve that condition rather than forcing the recommended quote target. ReadyToMigrate means ready for the separate migration transaction. For qualified V4, status 2 is ready and status 3 is migrated; do not use status >= 2 for Graduated lists/counts or treat 100% progress as a completed pool. Verify canonical pool and migration receipt before showing completion. Before Graduate, preflight actual base/quote budget, adapter support and existing receipt state. An insufficient inventory moves the page to an actionable incident/setup state and suppresses a failing signature request; it must not trigger repeated wallet prompts, fabricated refunds or a request to donate tokens."
+    },
+    {
+      "title": "Keep test and production qualification explicit",
+      "requirement": "Hide tiny quick-graduation presets from the normal recommended path. Retain them only in an explicitly operator-enabled test profile with a visible test label. The default GIWA Sepolia integration remains testnet even with a commercial-scale 6.5 WETH target. No new mainnet support, recipient authority or live Config registration is granted by this recommendation. For another quote token or decimal count, require a separately reviewed profile rather than reusing the WETH raw amount. Do not silently fetch a fluctuating USD rate to rewrite the immutable target."
+    },
+    {
+      "title": "Verify the recommended profile end to end",
+      "requirement": "Deliver docs/graduation-policy-coverage.json with the default profile, approved versus proposed Config identity, exact raw target, supply/curve/budget reconciliation, observed tests and any live blocker. Cover default 6.5 WETH in UI and downloads; 18-decimal raw conversion; last-fill fee/refund/rounding; net reserve just below/at/above target; sell-side reserve changes; unreachable/inconsistent curve rejection; Config/hash/quote mismatch; migration fee and destination pool budgets; ReadyToMigrate with pending/failed migration; and canonical migrated state. Any below-target or incompatible preset must fail the recommended-profile check instead of being renamed Standard. Fixture/offline planning does not prove a real 6.5 WETH raise or mainnet readiness. Include regression cases for the exact quarantined #6 identity, zero-threshold missing migration inventory, a valid reserved-base policy and honest existing-stuck-curve handling. A live blocker remains unavailable until its specific evidence passes."
+    }
+  ],
+  "blockedConfigs": [
+    {
+      "chainId": 91342,
+      "registry": "0x6d043014972b87406C4757a5f2d655A24e0b0aF9",
+      "configId": "6",
+      "configHash": "0x6048908774397e0691bb0e19f72dabb790eb0d892d6081d3622b39e7f738e667",
+      "status": "blocked-for-new-launches",
+      "reason": "Full curve sells total supply without reserving derived graduation base; zero-threshold supply validation misses the nonzero destination requirement.",
+      "evidenceBlock": "41665456",
+      "evidenceCurve": "0x5DBf2731BF5F62Db48fF01f71c1cec87A6D49384"
+    }
+  ]
+}

@@ -1,0 +1,197 @@
+{
+ "generatedAt": "2026-11-29T03:03:46.966832+00:00",
+ "sdk": "0.3.9",
+ "math": "0.3.0",
+ "node": "24",
+ "chainId": 91342,
+ "generation": "auto-route",
+ "exampleSnapshotCommit": "0f3a73158fa5d86ed9f24ae1b2320e351e0e91e6",
+ "capabilitiesManifestSha256": "53a7c8301bb4277b46fc9e68f8aed53ce25a07cf3450b1555be7eb3bc9edc409",
+ "manifestRevision": "see examples-manifest.json",
+ "sources": [
+  {
+   "file": "llms.txt",
+   "url": "https://docs.ammora.org/llms.txt",
+   "sha256": "132c03243b1a9a1d7b4b18c84afeae1a4f00cf936e40253d8a5fc41fc188bbd1",
+   "bytes": 23978,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "build-launchpad.md",
+   "url": "https://docs.ammora.org/ai/build-launchpad.md",
+   "sha256": "f05942ced965818adbbea77c5b224cd0a1efb7c5376d926b3c450a3abc82a658",
+   "bytes": 190630,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-pages.json",
+   "url": "https://docs.ammora.org/ai/launchpad-pages.json",
+   "sha256": "5e3aef35b87bd08c97de8300e8f0d030acaea0d3a9f21d33dbf4e977e73dc2c2",
+   "bytes": 21653,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-pages.md",
+   "url": "https://docs.ammora.org/ai/launchpad-pages.md",
+   "sha256": "d71d18a70ce4a8f8d1afa05f5a300d0d2b57d32f54f2619e493f57063b78dbc7",
+   "bytes": 14380,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-screens.json",
+   "url": "https://docs.ammora.org/ai/launchpad-screens.json",
+   "sha256": "b77a2b2189f2a4f3514628b7635e8c7545b991f2b6682093066a222975780236",
+   "bytes": 45668,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-screens.md",
+   "url": "https://docs.ammora.org/ai/launchpad-screens.md",
+   "sha256": "a53b3977f1c85881dd2ee7aec16829b620b8bf55c231e930b2c95d191fedb59b",
+   "bytes": 46814,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-charts.json",
+   "url": "https://docs.ammora.org/ai/launchpad-charts.json",
+   "sha256": "5496653f012159cc0c35daf40d5b71e47d9cb099c27ff309ce76686e63fc620c",
+   "bytes": 9305,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-charts.md",
+   "url": "https://docs.ammora.org/ai/launchpad-charts.md",
+   "sha256": "cc9660152a2b1e48101199df1d9d85d5eb6bd38ecd8d3db61e7b3f812b77ef28",
+   "bytes": 8036,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-storage.json",
+   "url": "https://docs.ammora.org/ai/launchpad-storage.json",
+   "sha256": "532de55dba1ee4b3779c6e343888159eb95c0ec7f310e6c0d38d2f70f6dd2266",
+   "bytes": 11527,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-storage.md",
+   "url": "https://docs.ammora.org/ai/launchpad-storage.md",
+   "sha256": "8a1180e6bd824a370c493f71fa5296df3d6f0044539df8e9eec293d8a67925eb",
+   "bytes": 10053,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-graduation.json",
+   "url": "https://docs.ammora.org/ai/launchpad-graduation.json",
+   "sha256": "a4103d8e2f3b8f68eb1f9766c373494ff12d2330591c72580d21dfc20873a620",
+   "bytes": 8198,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-graduation.md",
+   "url": "https://docs.ammora.org/ai/launchpad-graduation.md",
+   "sha256": "9b6bcdded0ff71a2d524262290030d3790455d06149617485d60bbc365155937",
+   "bytes": 13830,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-graduation-safety.md",
+   "url": "https://docs.ammora.org/ai/launchpad-graduation-safety.md",
+   "sha256": "7555ac1113dde2e5344d4ba5be3b81e55c224e603c93efb9e59a6818cbc30a1c",
+   "bytes": 6903,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-capabilities.json",
+   "url": "https://docs.ammora.org/ai/launchpad-capabilities.json",
+   "sha256": "721fe568e047f0ab4635b7db68c97871f97211ecb877bfbd44dc0f4c3a074f40",
+   "bytes": 94288,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-capabilities.md",
+   "url": "https://docs.ammora.org/ai/launchpad-capabilities.md",
+   "sha256": "916135118495035aee98526f84b4fb7bd2e3190a11181adbc68179c54301d5c1",
+   "bytes": 41909,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "examples-manifest.json",
+   "url": "https://docs.ammora.org/examples/manifest.json",
+   "sha256": "0392654c1abccb66d3d25e0f7db3283b57a0e6b5befd4c82f69cd52cde2d3615",
+   "bytes": 107830,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "sdk-quickstart.md",
+   "url": "https://docs.ammora.org/ai/sdk-quickstart.md",
+   "sha256": "fe59ff7379a25626bc83a1aee146fe1816f75b98ce5cba2c389d38945393424e",
+   "bytes": 6270,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad.md",
+   "url": "https://docs.ammora.org/ai/launchpad.md",
+   "sha256": "aa279d624cc3950e004dd13782b64c5150903a9b6b02fdb88d18c83073b1bd57",
+   "bytes": 54037,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "fee-sharing.md",
+   "url": "https://docs.ammora.org/ai/fee-sharing.md",
+   "sha256": "40e8f10ceedb6b67b0028ab5b0e90af885223f20b43e9ae8d99f552eb24a7ded",
+   "bytes": 19355,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "vesting.md",
+   "url": "https://docs.ammora.org/ai/vesting.md",
+   "sha256": "e6652993161bc85ba1e44590627cd15ca3f5204c79df23892e83adcb0508ab12",
+   "bytes": 12232,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "example-setup.md",
+   "url": "https://docs.ammora.org/ai/example-setup.md",
+   "sha256": "f96cbd898f99b6fa9c8c90f461412115f9d5cf3caadb33c0626587fbc789a6be",
+   "bytes": 5540,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "launchpad-demo.html",
+   "url": "https://docs.ammora.org/demos/launchpad.html",
+   "sha256": "50e6d70c85dfdba0990d4fd03ecd3e7835f6e0fb6d2f09cb3381feed37d15334",
+   "bytes": 13165,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  },
+  {
+   "file": "permissions.md",
+   "url": "https://docs.ammora.org/ai/permissions.md",
+   "sha256": "88b52a81f36c9e00fde7b99ee3e8b9def56136ebcc74fd92d57dd447f135ccba",
+   "bytes": 10670,
+   "httpStatus": 200,
+   "fetchedAt": "2026-11-29T03:03:46.966832+00:00"
+  }
+ ]
+}

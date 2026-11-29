@@ -1,0 +1,467 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-11-17",
+  "sdk": "0.3.9",
+  "chainId": 91342,
+  "status": "Application implementation requirements, not already shipped SDK pages or a live qualification",
+  "pageCount": 27,
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "route": "/",
+      "audience": "Visitor",
+      "requirement": "Default entry is a product discovery screen: compact featured strip, scoped market summary, token search/filter/sort and table/grid feed visible without a marketing hero or wallet requirement. Link to the same Explore dataset and stable token details.",
+      "dataResponsibility": "App shell + reviewed launch feed"
+    },
+    {
+      "id": "explore",
+      "title": "Explore launches",
+      "route": "/launches",
+      "audience": "Visitor",
+      "requirement": "Search token/name/address; New, Trending, Near graduation and Graduated tabs; sortable table and image grid, filter panel, watchlist, cursor pagination and URL-preserved state. Metrics include declared units/freshness; no missing-data zeros. Every card/row opens its own token detail.",
+      "dataResponsibility": "App indexer/API + verified SDK reads"
+    },
+    {
+      "id": "watchlist",
+      "title": "Watchlist",
+      "route": "/watchlist",
+      "audience": "Visitor / account",
+      "requirement": "Save and remove tokens from cards/detail, persist by chain and token, open saved tokens, explain empty and unavailable entries. Browser-local by default; account sync only with an authenticated backend.",
+      "dataResponsibility": "App storage; no SDK watchlist service"
+    },
+    {
+      "id": "token",
+      "title": "Token detail and trading",
+      "route": "/launch/[chainId]/[token]",
+      "audience": "Visitor / trader",
+      "requirement": "Chart, trades, holders, About/allocation and vesting tabs; social links, creator profile, copy/share/report, graduation state and buy/sell with review. Keep the same token URL after graduation.",
+      "dataResponsibility": "SDK state/quotes/writes + indexed chart, trades and holders"
+    },
+    {
+      "id": "create",
+      "title": "Create a token",
+      "route": "/create",
+      "audience": "Creator",
+      "requirement": "Details/image/socials → approved policy → allocations/releases → optional first buy → review → approval/create → confirmation. Save a non-secret draft; revalidate after resume. File picker/drop zone uploads through the operator-configured storage adapter; no URL-only substitute. Verify image and JSON persistence/public delivery and explicitly approved Config before live Create.",
+      "dataResponsibility": "App wizard/storage + supported LaunchFactory flow"
+    },
+    {
+      "id": "create-result",
+      "title": "Creation result and recovery",
+      "route": "/create/result/[chainId]/[hash]",
+      "audience": "Creator",
+      "requirement": "Show pending, reverted or verified creation; derive actual token from receipt, link to token and creator manager, copy/share URL, resume indexing or migration without creating again.",
+      "dataResponsibility": "SDK receipt reconciliation + app journal"
+    },
+    {
+      "id": "profile",
+      "title": "Public creator / wallet profile",
+      "route": "/profile/[chainId]/[address]",
+      "audience": "Visitor",
+      "requirement": "Address identity, created launches and public chain activity; optional signed profile/social metadata. Link each launch to its detail. No private drafts, preferences, notifications or admin data.",
+      "dataResponsibility": "Public indexer + authenticated app metadata"
+    },
+    {
+      "id": "portfolio",
+      "title": "My portfolio",
+      "route": "/portfolio",
+      "audience": "Connected account",
+      "requirement": "Token holdings, valuation coverage, LP positions, claimable fees and releases; connect prompt when disconnected and links to trade, position, revenue and vesting details. P&L only with reconciled cost basis.",
+      "dataResponsibility": "SDK account reads + app pricing/history"
+    },
+    {
+      "id": "activity",
+      "title": "Activity and updates",
+      "route": "/activity",
+      "audience": "Connected account",
+      "requirement": "Filter own trades, launches, liquidity, claims and pending actions by token/type/status; export records and open receipt details. In-app updates may use the journal and indexed events; label historical coverage and local-only entries.",
+      "dataResponsibility": "App journal/indexer; no implied email/push service"
+    },
+    {
+      "id": "creator",
+      "title": "My launches",
+      "route": "/creator",
+      "audience": "Creator",
+      "requirement": "Owned launch list, drafts, phase, earnings and setup issues; create/resume draft and open the per-launch manager. Keep received fees separate from market value.",
+      "dataResponsibility": "SDK roles/fees + app drafts/indexer"
+    },
+    {
+      "id": "creator-launch",
+      "title": "Manage one launch",
+      "route": "/creator/[chainId]/[token]",
+      "audience": "Authorized creator",
+      "requirement": "Overview, permitted metadata edits, trading/graduation state, fees/recipients, allocations/releases and recovery tabs. Offer verified authority actions only; immutable economics require a new policy.",
+      "dataResponsibility": "SDK role-specific actions + authenticated app metadata"
+    },
+    {
+      "id": "revenue",
+      "title": "Revenue and claims",
+      "route": "/revenue",
+      "audience": "Eligible owner / beneficiary",
+      "requirement": "Separate FeeVault, Partner, LP, DFS and referrals; claimable, received, payout and role; source-specific claim review, delegation and payment history.",
+      "dataResponsibility": "Supported SDK fee/distribution modules + indexed history"
+    },
+    {
+      "id": "vesting",
+      "title": "Token releases",
+      "route": "/vesting",
+      "audience": "Recipient / creator",
+      "requirement": "Received and created locks, next release, claimable and remaining; create supported standalone lock and open each lock detail.",
+      "dataResponsibility": "SDK lock discovery/read/create/claim"
+    },
+    {
+      "id": "vesting-lock",
+      "title": "Release schedule detail",
+      "route": "/vesting/[chainId]/[lock]",
+      "audience": "Visitor / authorized recipient",
+      "requirement": "Actual lock address, funding, token, recipient, schedule/cliff, graduation start, release/claim history and eligible claim. Show non-revocable restrictions for that profile.",
+      "dataResponsibility": "SDK lock reads and verified recipient claim"
+    },
+    {
+      "id": "liquidity",
+      "title": "Liquidity overview",
+      "route": "/liquidity",
+      "audience": "Liquidity provider",
+      "requirement": "Available pools and account positions, model/owner labels, deposit/add/remove entry points and links to full position management.",
+      "dataResponsibility": "Supported ARL/ALMM SDK modules"
+    },
+    {
+      "id": "liquidity-position",
+      "title": "Manage a liquidity position",
+      "route": "/liquidity/[chainId]/[model]/[positionKey]",
+      "audience": "Authorized position role",
+      "requirement": "Assets, range/bins, principal, fees, locks and complete add/remove/claim/close lifecycle; advanced actions only when supported. Resolve positionKey to the exact manager/pool/owner/salt or NFT identity.",
+      "dataResponsibility": "SDK model-specific position state and actions"
+    },
+    {
+      "id": "earn",
+      "title": "Earn and distributions",
+      "route": "/earn",
+      "audience": "Participant",
+      "requirement": "Discover available staking, Vaults, presales and airdrops; visible capability/setup reasons, positions and links to each program. No invented returns.",
+      "dataResponsibility": "Deployment-gated SDK modules"
+    },
+    {
+      "id": "earn-module",
+      "title": "Program detail and exit",
+      "route": "/earn/[module]/[chainId]/[contract]",
+      "audience": "Eligible participant / operator",
+      "requirement": "Module terms, account position or allocation, eligibility/proof, pending requests, deposit/participate and all supported withdraw/cancel/refund/claim paths. Preserve position IDs in deep links when needed.",
+      "dataResponsibility": "Deployment-gated SDK modules + proof/data service"
+    },
+    {
+      "id": "transaction",
+      "title": "Transaction receipt and recovery",
+      "route": "/transactions/[chainId]/[hash]",
+      "audience": "Account / public receipt viewer",
+      "requirement": "Receipt, confirmations, parsed events, actual received quantities, explorer link and recovery action. Return to the originating token/claim/position; never infer a new send from an unknown outcome.",
+      "dataResponsibility": "SDK reconciliation + app operation journal"
+    },
+    {
+      "id": "settings",
+      "title": "My settings",
+      "route": "/settings",
+      "audience": "Visitor / authenticated account",
+      "requirement": "Language/theme, trading defaults, slippage bounds, wallet/network controls and local-data reset. Explicitly distinguish local preferences, public profile edits and on-chain immutable policy.",
+      "dataResponsibility": "App preferences/auth; wallet connector"
+    },
+    {
+      "id": "getting-started",
+      "title": "Get started and connect",
+      "route": "/get-started",
+      "audience": "New user",
+      "requirement": "Plain-language network/wallet guidance, connection and switch-network flow, quote-asset and gas requirements, verified testnet funding links when configured, and a return link to the intended task.",
+      "dataResponsibility": "App guidance + connector/deployment reads"
+    },
+    {
+      "id": "help",
+      "title": "Help and support",
+      "route": "/help",
+      "audience": "Visitor",
+      "requirement": "How to launch, trade, graduate, receive fees and claim releases; fee explanation, common errors, status/recovery help and real support/report entry points. Never invent a contact or ask for a secret.",
+      "dataResponsibility": "App content + configured support channel"
+    },
+    {
+      "id": "terms",
+      "title": "Service terms",
+      "route": "/terms",
+      "audience": "Visitor",
+      "requirement": "Owner-approved terms for the actual service, revision and contact. Draft text is marked as draft and is not represented as approved; operational publication needs the owner-supplied policy.",
+      "dataResponsibility": "Owner-provided content, not SDK legal advice"
+    },
+    {
+      "id": "privacy",
+      "title": "Privacy information",
+      "route": "/privacy",
+      "audience": "Visitor",
+      "requirement": "Describe actual wallet/profile/storage/analytics practices, retention and contact using the owner-approved policy. Do not promise anonymity while collecting identifiable data.",
+      "dataResponsibility": "Owner-provided content for actual app behavior"
+    },
+    {
+      "id": "operator",
+      "title": "Operator workspace",
+      "route": "/operator",
+      "audience": "Authorized operator",
+      "requirement": "Deep-linked Overview, Launches, Configs/fees, Capabilities, Data health, Reconciliation, Branding, Reports and Deployment tabs. Deployment shows readiness, target/mode, connections, costs, persisted job/progress, rollback and an explicit final Deploy action after local review. DEMO preview cannot invoke deployment; the real provider workflow requires an authenticated owner and server-side roles. Server-side role checks for mutations; distinguish off-chain visibility moderation from chain ownership or pause authority. Media and storage setup connects/reuses one provider, tests real upload/readback and reports secret-free readiness to creators.",
+      "dataResponsibility": "SDK authorized configuration + authenticated application backend"
+    },
+    {
+      "id": "terminal",
+      "title": "Launch terminal",
+      "route": "/terminal",
+      "audience": "Visitor",
+      "requirement": "Three navigable columns: New, Near graduation and Graduated; compact token cards, declared threshold, bounded refresh/pagination and pause. Columns share verified identities and data with discovery.",
+      "dataResponsibility": "Same authorized launch feed as Explore; application layout"
+    },
+    {
+      "id": "rewards",
+      "title": "Points and rewards",
+      "route": "/rewards",
+      "audience": "Visitor / connected account",
+      "requirement": "Reviewed program rules, eligibility, calculation window, own points history and any supported reward claim. Without an approved program show not configured; never invent points, airdrops or APR.",
+      "dataResponsibility": "Operator-defined program and authenticated backend; optional on-chain claim adapter"
+    }
+  ],
+  "globalStates": [
+    "loading",
+    "empty",
+    "recoverable error",
+    "offline/stale data",
+    "invalid chain/address/hash",
+    "not found",
+    "disconnected when account is required",
+    "wrong network",
+    "unauthorized",
+    "unsupported capability",
+    "setup required",
+    "pending/reverted/rejected/unknown transaction where applicable"
+  ],
+  "sharedInteractions": [
+    "Global token/address search with navigable results",
+    "Wallet connection, account change, disconnect and network switch with return-to-task",
+    "Trade settings and quote/review/approval/sign/receipt flow",
+    "Image upload and metadata validation with retry",
+    "Copy token/address and share canonical token URL",
+    "Save/remove watchlist",
+    "Report token/profile/content with configured handling",
+    "Responsive navigation and keyboard-accessible dialogs",
+    "Full-stack local readiness and persistence; clickable populated preview scenarios; authenticated final deployment review/action with progress, duplicate prevention, recovery and rollback. Local startup never provisions remote resources."
+  ],
+  "navigation": {
+    "desktop": [
+      "Discover",
+      "Terminal",
+      "Creator workspace",
+      "Points / rewards",
+      "Portfolio",
+      "Create",
+      "Connect wallet",
+      "More: watchlist, revenue, releases, liquidity, earn, activity, help"
+    ],
+    "mobile": [
+      "Discover",
+      "Terminal",
+      "Create",
+      "Portfolio",
+      "More: creator, watchlist, rewards, revenue, releases, liquidity, earn, activity, help"
+    ],
+    "walletMenu": [
+      "Public profile",
+      "Activity",
+      "Settings",
+      "Network",
+      "Disconnect"
+    ],
+    "operator": "Only visible for eligible roles; direct URL and API access still require authorization",
+    "footer": [
+      "Help",
+      "Fee explanation",
+      "Terms",
+      "Privacy",
+      "Real support channel"
+    ]
+  },
+  "journeys": [
+    {
+      "id": "discover-trade",
+      "title": "New visitor trades",
+      "steps": "Home discovery → search/filter → switch table/grid → exact token detail → Chart/Trades/Holders/About/Releases → connect/switch with return → quote/review → receipt → portfolio/activity; Back restores the feed state.",
+      "pageIds": [
+        "home",
+        "explore",
+        "token",
+        "getting-started",
+        "transaction",
+        "portfolio",
+        "activity"
+      ]
+    },
+    {
+      "id": "save-return",
+      "title": "Save and revisit",
+      "steps": "Save from a token/card → Watchlist → reload → open the same chain/token; remove and check empty state.",
+      "pageIds": [
+        "explore",
+        "token",
+        "watchlist"
+      ]
+    },
+    {
+      "id": "creator-profile",
+      "title": "Check a creator",
+      "steps": "Token creator link → public profile → another created token; verify that drafts and private owner data never appear.",
+      "pageIds": [
+        "token",
+        "profile"
+      ]
+    },
+    {
+      "id": "create-resume",
+      "title": "Create and resume",
+      "steps": "Creator list → Create → save draft/reload → resume/review → approval/create → pending/result → verified token → manager; refresh after broadcast must not create twice.",
+      "pageIds": [
+        "creator",
+        "create",
+        "create-result",
+        "token",
+        "creator-launch"
+      ]
+    },
+    {
+      "id": "graduation",
+      "title": "Graduation and revenue",
+      "steps": "Manager → final-fill receipt → pending/failed migration recovery → same token URL with discovered pool → revenue claim → actual receipt/activity.",
+      "pageIds": [
+        "creator-launch",
+        "transaction",
+        "token",
+        "revenue",
+        "activity"
+      ]
+    },
+    {
+      "id": "vesting-claim",
+      "title": "Receive vested tokens",
+      "steps": "Portfolio/release list → lock detail → eligible claim → receipt → updated remaining/released; also test wrong recipient and zero claimable.",
+      "pageIds": [
+        "portfolio",
+        "vesting",
+        "vesting-lock",
+        "transaction"
+      ]
+    },
+    {
+      "id": "liquidity-exit",
+      "title": "Manage and exit a position",
+      "steps": "Liquidity list → exact position detail → add/remove/claim/close as supported → receipt → updated portfolio.",
+      "pageIds": [
+        "liquidity",
+        "liquidity-position",
+        "transaction",
+        "portfolio"
+      ]
+    },
+    {
+      "id": "earn-exit",
+      "title": "Participate and exit",
+      "steps": "Earn → enabled program detail → eligibility/deposit → pending/cancel/withdraw/refund/claim path → receipt; unavailable modules explain the specific missing capability.",
+      "pageIds": [
+        "earn",
+        "earn-module",
+        "transaction"
+      ]
+    },
+    {
+      "id": "operator-support",
+      "title": "Operate and recover",
+      "steps": "Authorized operator → config review/capabilities/data-health/reconciliation → affected launch/receipt → support/report status; unauthorized direct links and server mutations are denied.",
+      "pageIds": [
+        "operator",
+        "creator-launch",
+        "transaction",
+        "help"
+      ]
+    },
+    {
+      "id": "preferences-help",
+      "title": "Preferences and help",
+      "steps": "Settings → change language/trading default → return to token with invalidated stale review; Help/terms/privacy remain reachable without connecting a wallet.",
+      "pageIds": [
+        "settings",
+        "token",
+        "help",
+        "terms",
+        "privacy"
+      ]
+    },
+    {
+      "id": "terminal-discovery",
+      "title": "Scan the launch lifecycle",
+      "steps": "Terminal → New/Near graduation/Graduated column → exact token → return to preserved terminal; change phase/refresh without duplicate tokens or invented migration status.",
+      "pageIds": [
+        "terminal",
+        "token",
+        "explore"
+      ]
+    },
+    {
+      "id": "rewards",
+      "title": "Review configured rewards",
+      "steps": "Points/rewards → program rules → own eligibility/history or explicit not-configured state. No invented rewards or public exposure of private account data.",
+      "pageIds": [
+        "rewards",
+        "profile",
+        "operator",
+        "help"
+      ]
+    }
+  ],
+  "conditionalFeatures": [
+    {
+      "feature": "Alerts and synchronized watchlists",
+      "placement": "Activity/settings/watchlist",
+      "requires": "Authenticated storage and explicit notification delivery configuration. Local in-app status is not a promised email, price alert or push service."
+    },
+    {
+      "feature": "Leaderboards, P&L and holder analytics",
+      "placement": "Explore/profile/portfolio/token",
+      "requires": "Indexed data with coverage, time windows, ranking/cost-basis methodology and explicit exclusions. Hide or explain unsupported metrics, not fabricated zeros."
+    },
+    {
+      "feature": "Limit orders, referrals, livestreams, fiat ramps and bridges",
+      "placement": "Separate optional modules",
+      "requires": "Actual qualified execution or external-service integrations. These are not enabled by the core SDK or by another launchpad offering them."
+    }
+  ],
+  "references": [
+    {
+      "title": "Pump public navigation",
+      "url": "https://pump.fun/",
+      "observation": "Explore, watchlist, user search, support and public fee/policy links."
+    },
+    {
+      "title": "Clanker public API",
+      "url": "https://clanker.gitbook.io/documentation/api-reference/public",
+      "observation": "Token filters, OHLCV, trade marks, wallet-created launches, public creator profiles and earnings demonstrate the need for application data services."
+    },
+    {
+      "title": "Raydium user guide index",
+      "url": "https://docs.raydium.io/llms.txt",
+      "observation": "Separate discovery/buying, creation, creator-fee and wallet-onboarding user flows."
+    },
+    {
+      "title": "Baekho GIWA Sepolia — user-selected structural reference",
+      "url": "https://baekho-giwa-sepolia.vercel.app/",
+      "observation": "Reviewed discovery, token detail and lifecycle terminal on 31 October 2026. Reuse information organization and navigation only; user-specific visual design and supported Ammora behavior remain independent."
+    },
+    {
+      "title": "BONKfun public launchpad",
+      "url": "https://www.bonk.fun/",
+      "observation": "Reviewed search/sort/watchlist, graduation progress and detail areas for chart, Buy/Sell, activity and holders. UI observation does not verify transactions or confer Ammora support."
+    }
+  ],
+  "excludedFeatures": [
+    "Community page, navigation and token discussion tabs; social feeds, comments, posting, chat and community moderation infrastructure. Owner-configured external social links remain ordinary metadata."
+  ]
+}

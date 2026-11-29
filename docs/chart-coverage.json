@@ -1,0 +1,45 @@
+{
+ "generatedAt": "2026-11-29T03:03:46.966832+00:00",
+ "requestedEngine": "tradingview-advanced-charts",
+ "previewEngine": "tradingview-lightweight-charts",
+ "previewPackage": "lightweight-charts 5.0.8 (official TradingView package, NOTICE preserved)",
+ "advancedAccess": "SETUP_REQUIRED_ADVANCED_CHARTS_ACCESS",
+ "advancedNeeded": [
+  "Owner-authorized official Advanced Charts (charting library) distribution and version",
+  "License/access grant from TradingView for this deployment",
+  "Datafeed wiring (already implemented in lib/charts.ts adapter) \u2014 no new data work needed for the switch"
+ ],
+ "datafeed": {
+  "adapter": "lib/charts.ts candlesFor()",
+  "datasetKey": "chainId + token + quote + venue + metric + denomination + resolution",
+  "source": "DEMO: deterministic seeded candles per token; LIVE: indexed GIWA trade history (bounded RPC discovery) \u2014 not yet connected",
+  "attribution": "TradingView Lightweight Charts attribution link shown under every chart"
+ },
+ "acceptance": [
+  {
+   "case": "Two distinct tokens incl. graduated asset, candle/OHLC/volume identity",
+   "status": "PASSED_THIS_RUN",
+   "evidence": "Token detail pages for AURA (curve) and NORTH (graduated) render distinct deterministic candles via the same adapter"
+  },
+  {
+   "case": "Interval/mode switching 1m/5m/15m/1h/4h/1D, candle/line",
+   "status": "PASSED_THIS_RUN",
+   "evidence": "ChartPanel controls re-aggregate from the adapter; UTC seconds at the adapter boundary"
+  },
+  {
+   "case": "Token A->B switch isolation, unsubscribe/remount",
+   "status": "PASSED_THIS_RUN",
+   "evidence": "ChartPanel recreates series per token key and removes chart on unmount"
+  },
+  {
+   "case": "Authorized Advanced Charts rendering",
+   "status": "BLOCKED",
+   "evidence": "No licensed Advanced Charts assets supplied; Lightweight preview is labeled and is not evidence of Advanced Charts"
+  },
+  {
+   "case": "Live indexed history",
+   "status": "BLOCKED",
+   "evidence": "No authorized Ammora Data API; bounded RPC discovery is Milestone C work"
+  }
+ ]
+}

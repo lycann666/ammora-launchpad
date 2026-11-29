@@ -1,0 +1,146 @@
+{
+  "counts": {
+    "issues": {
+      "blocker": 1,
+      "major": 3,
+      "minor": 3,
+      "total": 7
+    },
+    "pagesWithConsoleErrors": 0,
+    "pagesWithFailedRequests": 0,
+    "pagesWithHorizontalOverflowDesktop": 0,
+    "pagesWithHorizontalOverflowPhone": 0,
+    "pagesWithLoadError": 0,
+    "routesScreenshotted": 28,
+    "screenshotsTotal": 56,
+    "issuesFixed": 7
+  },
+  "generatedAt": "2026-11-29T03:40:00Z",
+  "issues": [
+    {
+      "alsoVisibleIn": "docs/screenshots/launch-aura-phone.png",
+      "evidence": "probe: header leaves \u2014 Connect wallet rect x=391.03 w=74; Menu button x=481 w=56; docScrollW=537 on all 28 phone pages",
+      "expected": "At 390px the header must fit the viewport: Connect wallet reachable without horizontal page scroll (e.g. compact icon/short label inside the menu, or a wrapped/collapsed header), and document scrollWidth must equal the viewport width.",
+      "id": "UX-01",
+      "observed": "On every phone page, document.documentElement.scrollWidth is 537px against a 390px viewport. The header row does not collapse: brand + search + DEMO badge fill the width, while the 'Connect wallet' button sits at x=391-465 and the '\u2630 Menu' button at x=481-537, both entirely outside the viewport. The desktop nav links are hidden (0x0) at this width, but Connect/Menu are not moved into view. A phone user must horizontal-scroll the whole page to reach the two primary header actions, and body text is clipped at the right viewport edge (e.g. the Discover intro paragraph is cut mid-sentence).",
+      "route": "all routes (measured on /)",
+      "screenshot": "docs/screenshots/home-phone.png",
+      "severity": "blocker",
+      "title": "Header overflows the phone viewport: Connect wallet and Menu buttons render off-screen",
+      "viewport": "phone 390x844",
+      "status": "fixed",
+      "fix": "Header collapses at <=600px: global search and mode chip hidden (search lives on Discover/Launches, DEMO banner already states the mode), header gap/padding tightened, connected-wallet network suffix hidden on phones. Connect wallet + Menu now fit inside 390px on all pages.",
+      "reverifiedScreenshot": "docs/screenshots/home-phone.png"
+    },
+    {
+      "expected": "Portfolio (and Activity) should use the same .container page gutter as the other 25 routes so headings and cards align with the rest of the app.",
+      "id": "UX-02",
+      "observed": "The h1 'Portfolio' sits at x=0 and the account/empty-state cards span the full 1440px width edge to edge. Every other route uses the standard container (h1 at x=80). Same defect on /activity.",
+      "route": "/portfolio",
+      "screenshot": "docs/screenshots/portfolio-desktop.png",
+      "severity": "major",
+      "title": "Portfolio page has no page container gutter \u2014 content touches the viewport edges",
+      "viewport": "desktop 1440x900",
+      "status": "fixed",
+      "fix": "Root div changed to <div className=\"container page\"> (main return + Suspense fallback). h1 now at x=100 desktop / x=20 phone, matching the other routes.",
+      "reverifiedScreenshot": "docs/screenshots/portfolio-desktop.png"
+    },
+    {
+      "expected": "Activity should use the same .container page gutter as the other routes.",
+      "id": "UX-03",
+      "observed": "Same as UX-02: h1 at x=0, content spans the full viewport width, unlike the x=80 container used by the other routes.",
+      "route": "/activity",
+      "screenshot": "docs/screenshots/activity-desktop.png",
+      "severity": "major",
+      "title": "Activity page has no page container gutter \u2014 content touches the viewport edges",
+      "viewport": "desktop 1440x900",
+      "status": "fixed",
+      "fix": "Same fix as UX-02: root div changed to <div className=\"container page\"> (main return + Suspense fallback).",
+      "reverifiedScreenshot": "docs/screenshots/activity-desktop.png"
+    },
+    {
+      "expected": "No console errors. The timeline marker position must be computed deterministically from the lock data (same value on server and client), e.g. derived from the lock's start/cliff/end timestamps instead of a per-render random value.",
+      "id": "UX-04",
+      "observed": "The only console error across all 56 page loads (no failed requests anywhere). React reports a hydration mismatch on the lock schedule timeline: a marker's inline style differs between server and client render, e.g. left: '24.42361087645865%' \u2014 the position is computed non-deterministically per render (random/variable input), so SSR HTML never matches the hydrated client.",
+      "route": "/vesting/91342/0x10cK000000000000000000000000000000000001",
+      "screenshot": "docs/screenshots/vesting-lock-aura-desktop.png",
+      "severity": "major",
+      "title": "React hydration mismatch console error on the vesting lock detail page",
+      "viewport": "desktop 1440x900 and phone 390x844",
+      "status": "fixed",
+      "fix": "\"Today\" marker no longer uses Date.now() during render. A nowMs state (0 on server and first client render, set to Date.now() in useEffect after mount) drives the marker, which renders only after mount \u2014 SSR and first client render match, so no hydration mismatch.",
+      "reverifiedScreenshot": "docs/screenshots/vesting-lock-aura-desktop.png"
+    },
+    {
+      "expected": "Add aria-current='step' to the active step button.",
+      "id": "UX-05",
+      "observed": "The active step button carries class 'step current' but no aria-current attribute, so screen-reader users cannot tell which of the 5 steps they are on. (Wizard otherwise works: inline validation messages appear on empty submit, steps advance with valid input, draft autosaves, review step shows the full summary.)",
+      "route": "/create",
+      "screenshot": "docs/screenshots/interaction-create-step1-desktop.png",
+      "severity": "minor",
+      "title": "Create wizard stepper marks the current step visually only \u2014 no aria-current",
+      "viewport": "desktop 1440x900",
+      "status": "fixed",
+      "fix": "Active step button now carries aria-current=\"step\" (verified: '1. Details').",
+      "reverifiedScreenshot": "docs/screenshots/interaction-create-step1-desktop.png"
+    },
+    {
+      "expected": "Give the table wrapper an accessible label (e.g. aria-label='Token table, scroll horizontally to see all columns').",
+      "id": "UX-06",
+      "observed": "The token table (1033px wide) is correctly wrapped in a .table-wrap with overflow-x:auto, so the table itself does not break the page. But the wrapper has no aria-label or role, so the horizontally scrollable region is not announced as such.",
+      "route": "/",
+      "screenshot": "docs/screenshots/home-phone.png",
+      "severity": "minor",
+      "title": "Discovery table scroll container is unlabeled",
+      "viewport": "phone 390x844",
+      "status": "fixed",
+      "fix": "Discovery .table-wrap now has role=\"region\" and aria-label=\"Token table \u2014 scroll horizontally to see all columns\".",
+      "reverifiedScreenshot": "docs/screenshots/home-phone.png"
+    },
+    {
+      "expected": "Use a distinct badge for a fully-filled but not-yet-migrated token (e.g. 'Target reached \u2014 migration pending') so the badge matches the 100% progress.",
+      "id": "UX-07",
+      "observed": "OHARB sits in the Terminal 'Near graduation' column with progress 100.0% (0.05/0.05 WETH, its original small target) while its phase badge reads 'On curve'. Keeping it out of Graduated is correct (migration not verified), but the badge and the full bar disagree at a glance.",
+      "route": "/terminal",
+      "screenshot": "docs/screenshots/terminal-desktop.png",
+      "severity": "minor",
+      "title": "Old Harbor shows an 'On curve' badge at 100.0% graduation progress",
+      "viewport": "desktop 1440x900",
+      "status": "fixed",
+      "fix": "phaseLabel() returns \"Target reached\" (amber badge) for a non-graduated token at >=100% progress; OHARB stays in the Near-graduation column (migration unverified \u2014 correct per the phase model) and PhaseProgress adds the 'Target reached \u2014 migration is a separate step' note.",
+      "reverifiedScreenshot": "docs/screenshots/terminal-desktop.png"
+    }
+  ],
+  "method": "Every route screenshotted at 1440x900 and 390x844 with console-error, failed-request and horizontal-overflow capture, plus exercised interactions (search, phase tabs, table/grid, sort, detail open/back, chart interval/type, scenario selector, phone trade panel, create wizard, settings persistence). Screenshots were visually inspected for the key pages; remaining pages were checked via automated DOM measurements.",
+  "notes": [
+    "The circular 'N' button visible at bottom-left in screenshots is the Next.js dev-mode indicator, not part of the app; it will not appear in a production build.",
+    "Per-page console-error counts in .tmp/walkthrough/results.json are inflated by listener accumulation across reused Playwright pages; the walk.log per-page lines are authoritative (only vesting-lock-aura errored).",
+    "Phase tabs and Buy/Sell use role='tab', so getByRole('button') does not match them \u2014 probe artifact, not an app defect.",
+    "Round-2 follow-ups found by re-verification and fixed in the same pass: (a) .page's padding shorthand was zeroing .container's 20px horizontal gutter on every page (phone content flush to the edge) \u2014 .page now sets only vertical padding; (b) .mono now breaks long hashes/addresses (overflow-wrap:anywhere; word-break:break-all), fixing create-result (414px) and the transaction page's 1px overflow; (c) the same missing-container defect as UX-02/UX-03 existed on /profile, /creator and /creator/[token] \u2014 all given the container too.",
+    "Process note: running `npx next build` while the dev server was running corrupted the dev server's .next cache (CSS/JS 404s, pages unstyled) and invalidated the first re-verification run; the server was restarted with `npm run start:local` and the build was re-run with the server stopped. Do not run `next build` while the dev server is up."
+  ],
+  "verifiedWorking": [
+    "All 28 routes load (h1 present, body text present); 0 load errors, 0 failed requests across 56 page loads.",
+    "Discovery: search 'Aurora' filters to Aurora Finance; phase tabs (role=tab) switch and re-filter rows (Near graduation shows Kite/Vela/Quill/Aurora); Table/Grid toggle works; sort select works; opening a token detail and going Back returns to discovery.",
+    "Token detail (AURA near, NORTH graduated): identity strip, metrics, graduation progress 5.90/6.50 WETH with 'Standard target \u2014 6.5 WETH' label, TradingView Lightweight Charts canvas renders (576x332 desktop) with 'Preview engine' label, interval select 1m/5m/15m/1h/4h/1D changes value, Candles/Line and Price/Market-cap selects work, OHLC readout present, trade sidebar with Buy/Sell tabs, amount presets, slippage and 'Connect wallet to trade'.",
+    "Phone trade panel: Buy/Sell toggle, amount presets (25%/50%/75%/MAX), slippage and 'Connect wallet to trade' are inline on the detail page (no separate sheet to open/close).",
+    "Preview scenario selector switches Visitor/Holder/Creator/Recipient/Operator (verified via interaction screenshots).",
+    "Create wizard: 5 steps advance with valid input; empty submit shows inline errors ('Token name is required.', 'Symbol is required.', 'Symbol must be uppercase letters and numbers only.'); draft autosaves to localStorage (mylaunchpad.create-draft.v1); review step shows full read-only summary with Edit links, the 6.5 WETH policy text (migrationQuoteThresholdRaw 6500000000000000000) and the Config #6 blocked note; DEMO submit records only a preview result \u2014 ops journal stayed at 0 entries and /api/tokens?q=Walkthrough returned count 0 (no fixture pollution).",
+    "Settings: density and slippage persist across reload (localStorage mylaunchpad.settings.v1: density compact, slippage 3 verified, then restored); Language/Theme selects are intentionally disabled with explanatory hints ('English is the only language available in this version', 'Light is the only theme available in this version').",
+    "Operator workspace: all 10 tabs render (Overview, Launches, Configs, Capabilities, Data, Reconciliation, Branding, Reports, Deployment, Storage), health summary renders, and the DEMO read-only notice is shown.",
+    "Rewards: honest 'No rewards program is configured' state \u2014 no invented points.",
+    "Portfolio (visitor): honest empty state \u2014 'Nothing is shown until you connect \u2014 this page does not invent holdings for a disconnected visitor.'"
+  ],
+  "walkthrough": "Stage 1 browser walkthrough \u2014 Playwright (chromium headless shell 1255), dev server http://127.0.0.1:3000, mode demo",
+  "reverification": {
+    "generatedAt": "2026-11-29T03:55:00Z",
+    "tool": "Playwright (chromium headless shell 1255), fresh page per route per viewport, script .tmp/walkthrough/verify.mjs, results .tmp/walkthrough/reverify-results.json",
+    "pagesScreenshotted": 56,
+    "phoneScrollWidth": "390 on all 28 phone pages",
+    "desktopH1x": "100 on standard container pages (80 centering + 20 gutter); token-detail/creator pages differ by design (art beside heading)",
+    "phoneH1x": "20 on standard container pages",
+    "consoleErrors": 0,
+    "failedRequests": 0,
+    "loadErrors": 0
+  }
+}
