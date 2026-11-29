@@ -2,9 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { DEMO_TOKENS } from "@/lib/demo-data";
 import { lsGet, LS_KEYS } from "@/lib/store";
-import { tokenUrl } from "@/components/tokens";
 
 interface Draft {
   name?: string;
@@ -27,16 +25,10 @@ export function DraftSummary() {
   if (!draft || (!draft.name && !draft.symbol)) {
     return (
       <div className="notice">
-        No saved draft was found in this browser. The DEMO result is still recorded, but the token name and
-        details cannot be shown — start a new launch from <Link href="/create">Create</Link> to save a draft first.
+        No saved draft was found in this browser. Start a new launch from <Link href="/create">Create</Link> to save a draft first.
       </div>
     );
   }
-
-  const match = draft.symbol
-    ? DEMO_TOKENS.find((t) => t.symbol.toLowerCase() === draft.symbol!.trim().toLowerCase())
-    : undefined;
-  const sample = match ?? DEMO_TOKENS[0];
 
   return (
     <div>
@@ -57,24 +49,7 @@ export function DraftSummary() {
       </div>
       {draft.description ? <p className="small" style={{ marginTop: 10 }}>{draft.description}</p> : null}
       <p className="small muted" style={{ marginTop: 10 }}>
-        {match ? (
-          <>
-            A matching DEMO token exists:{" "}
-            <Link href={tokenUrl(sample)}>
-              {sample.name} ({sample.symbol})
-            </Link>
-            .
-          </>
-        ) : (
-          <>
-            No DEMO token matches this draft yet, so here is a sample token page to see what a token detail
-            looks like:{" "}
-            <Link href={tokenUrl(sample)}>
-              {sample.name} ({sample.symbol})
-            </Link>{" "}
-            (sample, not your token).
-          </>
-        )}
+        Once the creation transaction confirms, the new token appears in the discovery scan and on your Creator page.
       </p>
     </div>
   );

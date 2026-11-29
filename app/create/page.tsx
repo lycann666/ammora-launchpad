@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { lsGet, lsSet, LS_KEYS } from "@/lib/store";
+import { useWallet } from "@/lib/wallet";
 import { BLOCKED_CONFIG, CHAIN_NAME, STANDARD_TARGET_RAW } from "@/lib/config";
 import { formatNumber, shortAddress } from "@/lib/amounts";
 
@@ -78,6 +79,7 @@ interface PolicyResponse {
     migrationQuoteThresholdRaw: string;
     metric: string;
     registeredConfigId: number | null;
+    registeredConfigHash: string | null;
     status: string;
   };
   proposal: {
@@ -102,7 +104,10 @@ type UploadResponse =
 
 export default function CreatePage() {
   const router = useRouter();
+  const { state: walletState, sendTransaction } = useWallet();
   const [draft, setDraft] = useState<Draft>(defaultDraft);
+  const [revalidation, setRevalidation] = useState<{ ok: boolean; reason?: string } | null>(null);
+  const [revalidating, setRevalidating] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [step, setStep] = useState(0);
@@ -236,13 +241,87 @@ export default function CreatePage() {
     }
   };
 
-  const submitDemo = () => {
+  // Draft revalidation: re-check the registered Config live before any
+  // create is attempted (planner + Create + draft paths all enforce this).
+  const revalidateDraft = async (): Promise<boolean> => {
+    const configId = policy?.defaultProfile.registeredConfigId;
+    if (!configId) {
+      setRevalidation({ ok: false, reason: "No Standard Config is registered yet. Live Create is unavailable until the operator registers one." });
+      return false;
+    }
+    setRevalidating(true);
+    try {
+      const res = await fetch("/api/launch/policy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ configId, configHash: policy?.defaultProfile.registeredConfigHash }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        setRevalidation({ ok: false, reason: json.reason || json.error || "Config revalidation failed." });
+        return false;
+      }
+      setRevalidation({ ok: true });
+      return true;
+    } catch (e) {
+      setRevalidation({ ok: false, reason: e instanceof Error ? e.message : "Config revalidation failed." });
+      return false;
+    } finally {
+      setRevalidating(false);
+    }
+  };
+
+  const submitLive = async () => {
     const allErrors = [...validateStep(0), ...validateStep(2), ...validateStep(3)];
     setErrors(allErrors);
     if (allErrors.length > 0) return;
+    if (walletState.status !== "connected") {
+      setErrors(["Connect your wallet first — creating a launch is a real transaction signed by your wallet."]);
+      return;
+    }
+    if (walletState.chainId !== 91342) {
+      setErrors([`You are on chain ${walletState.chainId}. Switch to ${CHAIN_NAME} (91342) to create a launch.`]);
+      return;
+    }
     setSubmitting(true);
-    // DEMO: no transaction is sent. The result page reads the saved draft.
-    router.push(`/create/result/91342/demo-${Date.now()}`);
+    try {
+      const ok = await revalidateDraft();
+      if (!ok) return;
+      const metadataURI = `data:application/json,${encodeURIComponent(JSON.stringify({
+        name: draft.name.trim(),
+        symbol: draft.symbol.trim(),
+        description: draft.description.trim(),
+        image: draft.artworkUrl || undefined,
+        website: draft.website.trim() || undefined,
+        x: draft.x.trim() || undefined,
+        telegram: draft.telegram.trim() || undefined,
+      }))}`;
+      const res = await fetch("/api/launch/build", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: draft.name.trim(),
+          symbol: draft.symbol.trim(),
+          metadataURI,
+          tokenDecimals: 9,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        setErrors([json.error || "Could not build the create transaction."]);
+        return;
+      }
+      const hash = await sendTransaction({
+        to: json.tx.to,
+        data: json.tx.data,
+        value: json.tx.value === "0" ? "0x0" : `0x${BigInt(json.tx.value).toString(16)}`,
+      });
+      router.push(`/create/result/91342/${hash}`);
+    } catch (e) {
+      setErrors([e instanceof Error ? e.message : "Creating the launch failed. No token was created."]);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const timelineSummary = draft.allocations
@@ -262,10 +341,19 @@ export default function CreatePage() {
     <div className="container page">
       <h1>Create a token</h1>
       <p className="muted">Launch a new token on {CHAIN_NAME} (91342). Your draft autosaves in this browser.</p>
-      <div className="notice notice-amber">
-        <strong>DEMO:</strong> live Create needs an approved Config plus a wallet signature. Nothing on this page
-        sends a transaction — submitting in DEMO only records a preview result.
-      </div>
+      {policy?.defaultProfile.registeredConfigId ? (
+        <div className="notice notice-green">
+          <strong>Live Create available:</strong> Standard 6.5 WETH Config #{policy.defaultProfile.registeredConfigId} is
+          registered. Creating sends a real transaction from your connected wallet on {CHAIN_NAME} — review it in your
+          wallet before signing.
+        </div>
+      ) : (
+        <div className="notice notice-amber">
+          <strong>Live Create unavailable:</strong> no Config matching the Standard 6.5 WETH profile is registered yet.
+          Create stays unavailable until the operator reviews and signs the Standard Config registration.{" "}
+          <Link href="/operator">Open Operator → Configs</Link>
+        </div>
+      )}
 
       <div className="steps" role="tablist" aria-label="Create steps">
         {STEPS.map((label, i) => (
@@ -303,13 +391,13 @@ export default function CreatePage() {
               <label className="field" htmlFor="tok-name">Token name ({draft.name.length}/32)</label>
               <input
                 id="tok-name" className="input" maxLength={32} value={draft.name}
-                onChange={(e) => update("name", e.target.value)} placeholder="e.g. Aurora Finance"
+                onChange={(e) => update("name", e.target.value)} placeholder="e.g. My Community Token"
               />
               <label className="field" htmlFor="tok-symbol">Symbol ({draft.symbol.length}/8, uppercase)</label>
               <input
                 id="tok-symbol" className="input" maxLength={8} value={draft.symbol}
                 onChange={(e) => update("symbol", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-                placeholder="e.g. AURA"
+                placeholder="e.g. MTK"
               />
               <label className="field" htmlFor="tok-desc">Description ({draft.description.length}/500)</label>
               <textarea
@@ -428,7 +516,7 @@ export default function CreatePage() {
                   <p className="small muted">{policy.note}</p>
                   <p className="small">
                     The Standard 6.5 WETH proposal is selected by default. It requires operator review and a wallet
-                    signature before any live registration — in DEMO it is labeled a proposal and nothing is registered.
+                    signature before any live registration — until then it stays a proposal and Create stays unavailable.
                   </p>
                 </>
               ) : (
@@ -516,8 +604,9 @@ export default function CreatePage() {
                     placeholder="e.g. 0.1"
                   />
                   <p className="field-hint">
-                    A live first buy would also pay the network gas fee on top of the WETH amount, plus the curve
-                    trading fee shown at review. In DEMO no fee is charged and no transaction is sent.
+                    The first buy is a separate trade on the token page after the launch is created — it is not part
+                    of the create transaction. It pays network gas on top of the WETH amount, plus the curve trading
+                    fee shown at review. Your amount here is remembered in the draft.
                   </p>
                 </>
               ) : null}
@@ -562,15 +651,36 @@ export default function CreatePage() {
                   {draft.skipFirstBuy ? "Skipped." : `${draft.firstBuyWeth || "0"} WETH (plus gas + curve fee when live).`}{" "}
                   <button type="button" className="btn btn-sm" onClick={() => setStep(3)}>Edit</button>
                 </dd>
-                <dt>Costs (DEMO)</dt>
-                <dd>No transaction is sent in DEMO, so no gas or fee is charged. Live costs would be shown from a fresh quote before signing.</dd>
+                <dt>Costs</dt>
+                <dd>Creating sends a real transaction from your wallet: network gas plus the pool creation fee (0 in the Standard profile). The exact amounts are shown in your wallet before you sign.</dd>
+                <dt>Config revalidation</dt>
+                <dd>
+                  {revalidation ? (
+                    revalidation.ok ? "Revalidated live just now — the registered Config qualifies as Standard." : `Blocked: ${revalidation.reason}`
+                  ) : "Not revalidated yet in this session — it runs automatically when you submit."}{" "}
+                  <button type="button" className="btn btn-sm" onClick={() => void revalidateDraft()} disabled={revalidating}>
+                    {revalidating ? "Revalidating…" : "Revalidate now"}
+                  </button>
+                </dd>
               </dl>
-              <div className="notice notice-amber">
-                DEMO submission: this records a preview result only. No token is created on chain and no wallet
-                signature is requested.
-              </div>
-              <button className="btn btn-primary" type="button" onClick={submitDemo} disabled={submitting}>
-                {submitting ? "Submitting…" : "Submit (DEMO)"}
+              {!policy?.defaultProfile.registeredConfigId ? (
+                <div className="notice notice-amber">
+                  Live Create is unavailable until the Standard Config is registered.{" "}
+                  <Link href="/operator">Open Operator → Configs</Link> to review and sign the registration.
+                </div>
+              ) : (
+                <div className="notice">
+                  Submitting sends a real transaction from your connected wallet. Your wallet shows the exact
+                  transaction before you sign — check the Config, token name and symbol there.
+                </div>
+              )}
+              <button
+                className="btn btn-primary"
+                type="button"
+                onClick={() => void submitLive()}
+                disabled={submitting || !policy?.defaultProfile.registeredConfigId}
+              >
+                {submitting ? "Waiting for wallet…" : "Create on GIWA Sepolia"}
               </button>
             </div>
           ) : null}

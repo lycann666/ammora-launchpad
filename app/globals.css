@@ -132,11 +132,11 @@ label.field { display: block; font-size: 13px; font-weight: 600; color: var(--te
 .skeleton { background: linear-gradient(90deg, var(--bg-soft) 25%, #e2e8f0 50%, var(--bg-soft) 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: var(--radius-sm); }
 @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
-.demo-banner {
+.live-banner {
   background: #fef9c3; color: #713f12; border-bottom: 1px solid #fde68a;
   font-size: 13px; padding: 7px 0; text-align: center;
 }
-.demo-banner strong { font-weight: 700; }
+.live-banner strong { font-weight: 700; }
 
 .header { position: sticky; top: 0; z-index: 50; background: #fff; border-bottom: 1px solid var(--border); }
 .header-inner { max-width: var(--max-width); margin: 0 auto; padding: 0 20px; height: var(--header-h); display: flex; align-items: center; gap: 16px; }
@@ -156,7 +156,7 @@ label.field { display: block; font-size: 13px; font-weight: 600; color: var(--te
 }
 /* Phone (<=600px): the header row must fit the viewport — the global search
    and mode chip are redundant here (search lives on Discover/Launches, the
-   DEMO banner already states the mode), so they are hidden and the row
+   LIVE banner already states the mode), so they are hidden and the row
    tightens up. Connect wallet + Menu stay visible (UX-01). */
 @media (max-width: 600px) {
   .header-inner { gap: 10px; padding: 0 12px; }
@@ -177,9 +177,6 @@ label.field { display: block; font-size: 13px; font-weight: 600; color: var(--te
 .token-row-link:hover { text-decoration: none; }
 .token-row-link .sym { color: var(--text-muted); font-weight: 400; font-size: 13px; }
 
-.scenario-bar { background: var(--bg-muted); border-bottom: 1px solid var(--border); font-size: 13px; }
-.scenario-bar .container { display: flex; align-items: center; gap: 10px; padding-top: 8px; padding-bottom: 8px; flex-wrap: wrap; }
-.scenario-bar select { width: auto; padding: 5px 8px; font-size: 13px; }
 
 .kv { display: grid; grid-template-columns: 180px 1fr; gap: 6px 14px; font-size: 14px; }
 .kv dt { color: var(--text-muted); }

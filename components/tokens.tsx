@@ -1,17 +1,20 @@
-// Shared token presentation + the discovery feed (search/filter/sort,
-// table/grid, watchlist, URL-preserved state).
+// Shared token presentation + the live discovery feed (search/filter/sort,
+// table/grid, watchlist, URL-preserved state). All rows come from the live
+// /api/tokens discovery scan — never invented.
 
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { DEMO_TOKENS, tokenArtwork, type DemoToken } from "@/lib/demo-data";
-import { formatCompact, formatNumber } from "@/lib/amounts";
+import { livePhase, tokenArtwork, tokenUrl, type LiveToken } from "@/lib/live";
+
+export { tokenUrl };
+import { formatNumber } from "@/lib/amounts";
 import { lsGet, lsSet, LS_KEYS } from "@/lib/store";
 import { PhaseBadge, PhaseProgress } from "@/components/ui";
 
-export function TokenArt({ token, size = 48 }: { token: DemoToken; size?: number }) {
+export function TokenArt({ token, size = 48 }: { token: LiveToken; size?: number }) {
   return (
     <img
       className="token-art"
@@ -27,23 +30,19 @@ export function TokenArt({ token, size = 48 }: { token: DemoToken; size?: number
   );
 }
 
-export function tokenUrl(token: DemoToken): string {
-  return `/launch/${token.chainId}/${token.address}`;
-}
-
 export function useWatchlist() {
   const [list, setList] = useState<string[]>(() => lsGet<string[]>(LS_KEYS.watchlist, []));
-  const toggle = (token: DemoToken) => {
+  const toggle = (token: LiveToken) => {
     const key = `${token.chainId}:${token.address}`;
     const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
     setList(next);
     lsSet(LS_KEYS.watchlist, next);
   };
-  const has = (token: DemoToken) => list.includes(`${token.chainId}:${token.address}`);
+  const has = (token: LiveToken) => list.includes(`${token.chainId}:${token.address}`);
   return { list, toggle, has };
 }
 
-export function WatchButton({ token }: { token: DemoToken }) {
+export function WatchButton({ token }: { token: LiveToken }) {
   const { toggle, has } = useWatchlist();
   const saved = has(token);
   return (
@@ -62,25 +61,19 @@ export function WatchButton({ token }: { token: DemoToken }) {
   );
 }
 
-export function TokenCard({ token }: { token: DemoToken }) {
+export function TokenCard({ token }: { token: LiveToken }) {
   return (
     <Link href={tokenUrl(token)} className="card" style={{ display: "block", color: "inherit", textDecoration: "none" }}>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <TokenArt token={token} size={56} />
         <div style={{ minWidth: 0 }}>
           <div className="strong" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{token.name}</div>
-          <div className="small muted">{token.symbol} · {token.holders.toLocaleString()} holders</div>
+          <div className="small muted">{token.symbol} · Config #{token.configId}</div>
           <div style={{ marginTop: 4 }}><PhaseBadge token={token} /></div>
         </div>
       </div>
-      <p className="small muted" style={{ height: 40, overflow: "hidden", margin: "10px 0" }}>{token.description}</p>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}>
-        <span>Market cap <strong>{formatCompact(token.marketCapUsd)}</strong></span>
-        <span style={{ color: token.change24hPct >= 0 ? "var(--success)" : "var(--danger)" }}>
-          {token.change24hPct >= 0 ? "+" : ""}{token.change24hPct.toFixed(1)}%
-        </span>
-      </div>
-      <div className="small muted" style={{ marginTop: 4 }}>Vol 24h {formatCompact(token.volume24hUsd)} · Age {Math.round(token.ageHours / 24)}d · by {token.creatorName}</div>
+      <p className="small muted" style={{ height: 40, overflow: "hidden", margin: "10px 0" }}>{token.description || "No description in the launch metadata."}</p>
+      <div className="small muted">Created block {token.createdBlock} · by <span className="mono">{token.creator.slice(0, 10)}…</span></div>
       <div style={{ marginTop: 10 }}><PhaseProgress token={token} showNumbers={false} /></div>
       <div style={{ marginTop: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span className="small muted">{formatNumber(token.quoteReserveWeth, 2)} / {formatNumber(token.targetWeth, 2)} WETH</span>
@@ -90,39 +83,76 @@ export function TokenCard({ token }: { token: DemoToken }) {
   );
 }
 
-export type SortKey = "marketCap" | "volume" | "change" | "newest" | "progress";
+export type SortKey = "newest" | "progress" | "name";
 export type PhaseFilter = "all" | "curve" | "near" | "graduated";
+
+export interface ScanInfo {
+  fromBlock: string;
+  toBlock: string;
+  scannedBlocks: string;
+  logCount: number;
+  launchCreatedCount: number;
+  headBlock: string;
+  checkedAt: string;
+}
 
 export function DiscoveryFeed({ initialQ = "", initialPhase = "all" }: { initialQ?: string; initialPhase?: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [q, setQ] = useState(initialQ);
   const [phase, setPhase] = useState<PhaseFilter>((initialPhase as PhaseFilter) || "all");
-  const [sort, setSort] = useState<SortKey>("marketCap");
+  const [sort, setSort] = useState<SortKey>("newest");
   const [view, setView] = useState<"table" | "grid">("table");
   const [visible, setVisible] = useState(12);
+  const [tokens, setTokens] = useState<LiveToken[]>([]);
+  const [scan, setScan] = useState<ScanInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [windowBlocks, setWindowBlocks] = useState(10000);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetch(`/api/tokens?window=${windowBlocks}`)
+      .then(async (r) => {
+        const json = await r.json();
+        if (cancelled) return;
+        if (!r.ok || json.ok === false) throw new Error(json.error || "Discovery scan failed.");
+        setTokens(json.tokens as LiveToken[]);
+        setScan(json.scan as ScanInfo);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Discovery scan failed.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [windowBlocks]);
 
   const filtered = useMemo(() => {
-    let list = DEMO_TOKENS.slice();
-    if (phase !== "all") list = list.filter((t) => t.phase === phase);
+    let list = tokens.slice();
+    if (phase !== "all") list = list.filter((t) => livePhase(t) === phase || (phase === "near" && livePhase(t) === "target-reached"));
     const query = q.trim().toLowerCase();
     if (query) {
       list = list.filter(
         (t) =>
           t.name.toLowerCase().includes(query) ||
           t.symbol.toLowerCase().includes(query) ||
-          t.address.toLowerCase().includes(query),
+          t.address.toLowerCase().includes(query) ||
+          t.curve.toLowerCase().includes(query),
       );
     }
-    const sorters: Record<SortKey, (a: DemoToken, b: DemoToken) => number> = {
-      marketCap: (a, b) => b.marketCapUsd - a.marketCapUsd,
-      volume: (a, b) => b.volume24hUsd - a.volume24hUsd,
-      change: (a, b) => b.change24hPct - a.change24hPct,
-      newest: (a, b) => a.ageHours - b.ageHours,
+    const sorters: Record<SortKey, (a: LiveToken, b: LiveToken) => number> = {
+      newest: (a, b) => Number(BigInt(b.createdBlock) - BigInt(a.createdBlock)),
       progress: (a, b) => b.quoteReserveWeth / b.targetWeth - a.quoteReserveWeth / a.targetWeth,
+      name: (a, b) => a.name.localeCompare(b.name),
     };
     return list.sort(sorters[sort]);
-  }, [q, phase, sort]);
+  }, [tokens, q, phase, sort]);
 
   const shown = filtered.slice(0, visible);
 
@@ -159,11 +189,14 @@ export function DiscoveryFeed({ initialQ = "", initialPhase = "all" }: { initial
           onChange={(e) => { setQ(e.target.value); syncUrl(e.target.value, phase); }}
         />
         <select className="select" style={{ width: "auto" }} aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-          <option value="marketCap">Market cap</option>
-          <option value="volume">Volume 24h</option>
-          <option value="change">Change 24h</option>
           <option value="newest">Newest</option>
           <option value="progress">Graduation progress</option>
+          <option value="name">Name</option>
+        </select>
+        <select className="select" style={{ width: "auto" }} aria-label="Scan window" value={String(windowBlocks)} onChange={(e) => setWindowBlocks(Number(e.target.value))}>
+          <option value="10000">Last 10,000 blocks</option>
+          <option value="25000">Last 25,000 blocks</option>
+          <option value="50000">Last 50,000 blocks</option>
         </select>
         <div role="group" aria-label="View" style={{ display: "flex", gap: 4 }}>
           <button className={`btn btn-sm ${view === "table" ? "btn-primary" : ""}`} onClick={() => setView("table")}>Table</button>
@@ -174,20 +207,40 @@ export function DiscoveryFeed({ initialQ = "", initialPhase = "all" }: { initial
         ) : null}
       </div>
 
-      {filtered.length === 0 ? (
+      {loading ? (
         <div className="card" style={{ textAlign: "center", padding: 32 }}>
-          <div className="strong">No tokens match your search</div>
-          <p className="muted small">Try a different name, symbol or address — or clear the filters.</p>
-          <button className="btn" onClick={() => { setQ(""); setPhase("all"); syncUrl("", "all"); }}>Clear search and filters</button>
+          <div className="strong">Scanning GIWA Sepolia…</div>
+          <p className="muted small">Reading LaunchCreated events from the launch factory in bounded block ranges.</p>
+        </div>
+      ) : error ? (
+        <div className="notice notice-red">
+          <div className="strong">Live discovery failed</div>
+          <div className="small">{error}</div>
+          <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setWindowBlocks((w) => w)}>Retry scan</button>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="card" style={{ textAlign: "center", padding: 32 }}>
+          <div className="strong">No launches found on GIWA Sepolia yet</div>
+          <p className="muted small">
+            {scan
+              ? `Scanned blocks ${scan.fromBlock}–${scan.toBlock} (${scan.scannedBlocks} blocks, ${scan.logCount} factory logs, ${scan.launchCreatedCount} launches). Older launches outside this range are not shown — widen the scan window or paste a token address directly.`
+              : "The scan found no launches in the scanned range."}
+          </p>
+          <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+            <Link className="btn btn-primary" href="/create">Create a launch</Link>
+            {(q || phase !== "all") ? (
+              <button className="btn" onClick={() => { setQ(""); setPhase("all"); syncUrl("", "all"); }}>Clear search and filters</button>
+            ) : null}
+          </div>
         </div>
       ) : view === "table" ? (
         <div className="table-wrap" role="region" aria-label="Token table — scroll horizontally to see all columns">
           <table className="data">
             <thead>
               <tr>
-                <th>#</th><th>Token</th><th className="num">Price</th><th className="num">Market cap</th>
-                <th className="num">24h</th><th className="num">Volume 24h</th><th className="num">Holders</th>
-                <th className="num">Age</th><th>Graduation</th><th></th>
+                <th>#</th><th>Token</th><th>Config</th><th className="num">Quote reserve</th>
+                <th className="num">Target</th><th className="num">Created block</th>
+                <th>Graduation</th><th></th>
               </tr>
             </thead>
             <tbody>
@@ -200,14 +253,10 @@ export function DiscoveryFeed({ initialQ = "", initialPhase = "all" }: { initial
                       <span>{t.name} <span className="sym">{t.symbol}</span></span>
                     </Link>
                   </td>
-                  <td className="num">${t.priceUsd.toFixed(4)}</td>
-                  <td className="num">{formatCompact(t.marketCapUsd)}</td>
-                  <td className="num" style={{ color: t.change24hPct >= 0 ? "var(--success)" : "var(--danger)" }}>
-                    {t.change24hPct >= 0 ? "+" : ""}{t.change24hPct.toFixed(1)}%
-                  </td>
-                  <td className="num">{formatCompact(t.volume24hUsd)}</td>
-                  <td className="num">{t.holders.toLocaleString()}</td>
-                  <td className="num">{t.ageHours < 24 ? `${t.ageHours}h` : `${Math.round(t.ageHours / 24)}d`}</td>
+                  <td>#{t.configId}</td>
+                  <td className="num">{formatNumber(t.quoteReserveWeth, 4)} WETH</td>
+                  <td className="num">{formatNumber(t.targetWeth, 2)} WETH</td>
+                  <td className="num">{t.createdBlock}</td>
                   <td style={{ minWidth: 140 }}><PhaseProgress token={t} showNumbers={false} /></td>
                   <td><WatchButton token={t} /></td>
                 </tr>
@@ -221,8 +270,12 @@ export function DiscoveryFeed({ initialQ = "", initialPhase = "all" }: { initial
         </div>
       )}
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14 }}>
-        <span className="small muted">Showing {shown.length} of {filtered.length} tokens · Updated just now (DEMO data)</span>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, flexWrap: "wrap", gap: 8 }}>
+        <span className="small muted">
+          {scan
+            ? `Showing ${shown.length} of ${filtered.length} launches · Scanned blocks ${scan.fromBlock}–${scan.toBlock} · Head block ${scan.headBlock}`
+            : `Showing ${shown.length} of ${filtered.length} launches`}
+        </span>
         {filtered.length > visible ? (
           <button className="btn" onClick={() => setVisible((v) => v + 12)}>Load more</button>
         ) : null}

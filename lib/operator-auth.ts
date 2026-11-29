@@ -1,6 +1,6 @@
 // Operator session: a server-side passphrase (env OPERATOR_PASSPHRASE, or a
 // locally generated secret in data/operator-secret.json, mode 0600) issues an
-// expiring httpOnly cookie. DEMO scenario preview never sets this cookie and
+// expiring httpOnly cookie. No preview role exists in live mode; only
 // never grants API authority.
 
 import { cookies } from "next/headers";

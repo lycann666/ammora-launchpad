@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { WalletProvider } from "@/lib/wallet";
-import { ScenarioProvider } from "@/components/ScenarioContext";
 import { AppShell } from "@/components/AppShell";
 import { APP_NAME } from "@/lib/config";
 
@@ -16,9 +15,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <WalletProvider>
-          <ScenarioProvider>
-            <AppShell>{children}</AppShell>
-          </ScenarioProvider>
+          <AppShell>{children}</AppShell>
         </WalletProvider>
       </body>
     </html>

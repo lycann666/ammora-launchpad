@@ -40,7 +40,6 @@ export default function PrivacyPage() {
           <li>Watchlist — tokens you follow.</li>
           <li>Drafts — unfinished token creation drafts.</li>
           <li>Settings — display, slippage and default trade amount preferences.</li>
-          <li>Scenario — the demo preview persona.</li>
         </ul>
         <p>
           Profile data is stored locally unless the operator enables an account backend. No
@@ -52,11 +51,11 @@ export default function PrivacyPage() {
       <h2>4. Token images and metadata</h2>
       <div className="card">
         <p>
-          Token images and metadata you upload go to the configured storage provider. In DEMO
-          mode that provider is local file storage on the application server. If the operator
+          Token images and metadata you upload go to the configured storage provider. In this
+          build that provider is local file storage on the application server. If the operator
           connects a cloud provider (for example Cloudinary, Supabase Storage or Pinata), uploads
           will go to that provider instead, and its own privacy terms will apply to the uploaded
-          files.
+          files. Note that local file storage does not persist on serverless hosting.
         </p>
       </div>
 

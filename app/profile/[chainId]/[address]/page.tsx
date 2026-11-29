@@ -1,18 +1,13 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { DEMO_ACTIVITY, DEMO_TOKENS } from "@/lib/demo-data";
-import { CHAIN_ID, CHAIN_NAME, explorerAddress } from "@/lib/config";
+import { CHAIN_ID, CHAIN_NAME, explorerAddress, explorerTx } from "@/lib/config";
 import { shortAddress } from "@/lib/amounts";
 import { EmptyState, PhaseBadge } from "@/components/ui";
 import { TokenArt, tokenUrl } from "@/components/tokens";
+import type { LiveToken } from "@/lib/live";
 
-// NOTE: this page is a client component, not a server component. The copy
-// button and the report form both need browser interactivity, and a client
-// sub-component cannot live in the same file as a server component in
-// Next.js — the "use client" boundary is per file. Params are still a
-// Promise in Next 15 and are unwrapped here with React.use().
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -36,56 +31,12 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function ReportForm() {
-  const [category, setCategory] = useState("impersonation");
-  const [reason, setReason] = useState("");
-  const [submitted, setSubmitted] = useState(false);
-  return (
-    <form
-      className="card"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setSubmitted(true);
-      }}
-    >
-      <label className="field" style={{ marginTop: 0 }} htmlFor="report-category">
-        Category
-      </label>
-      <select
-        id="report-category"
-        className="select"
-        value={category}
-        onChange={(e) => setCategory(e.target.value)}
-      >
-        <option value="impersonation">Impersonation</option>
-        <option value="scam">Suspected scam</option>
-        <option value="spam">Spam</option>
-        <option value="other">Other</option>
-      </select>
-      <label className="field" htmlFor="report-reason">
-        Reason
-      </label>
-      <textarea
-        id="report-reason"
-        className="textarea"
-        rows={3}
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        placeholder="What is wrong with this profile?"
-      />
-      <div style={{ marginTop: 12 }}>
-        <button className="btn btn-primary" type="submit">
-          Submit report
-        </button>
-      </div>
-      {submitted ? (
-        <div className="notice notice-amber" style={{ marginTop: 12 }}>
-          Report delivery is not configured yet — nothing was sent. Your report ({category}
-          {reason ? `: ${reason}` : ""}) was not delivered anywhere.
-        </div>
-      ) : null}
-    </form>
-  );
+interface ActivityRow {
+  kind: string;
+  blockNumber: string;
+  txHash: string;
+  token?: string;
+  detail: string;
 }
 
 export default function ProfilePage({
@@ -96,27 +47,40 @@ export default function ProfilePage({
   const { chainId, address } = use(params);
   const chainIdNum = Number(chainId);
   const isKnownChain = chainIdNum === CHAIN_ID;
+  const [created, setCreated] = useState<LiveToken[]>([]);
+  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [scanNote, setScanNote] = useState("");
 
-  const created = DEMO_TOKENS.filter(
-    (t) => t.creator.toLowerCase() === address.toLowerCase(),
-  );
-  const creatorName = created.length > 0 ? created[0].creatorName : "Unknown creator";
-  const activity = DEMO_ACTIVITY.filter((a) =>
-    created.some((t) => t.symbol === a.token),
-  );
-  const socials = created.flatMap((t) => {
-    const links: { label: string; href: string }[] = [];
-    if (t.website) links.push({ label: `${t.name} — Website`, href: t.website });
-    if (t.x) links.push({ label: `${t.name} — X`, href: t.x });
-    if (t.telegram) links.push({ label: `${t.name} — Telegram`, href: t.telegram });
-    return links;
-  });
+  useEffect(() => {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
+      setError("That is not a valid address.");
+      setLoading(false);
+      return;
+    }
+    Promise.all([
+      fetch("/api/tokens?window=50000").then((r) => r.json()),
+      fetch(`/api/activity?address=${address}&window=50000`).then((r) => r.json()),
+    ])
+      .then(([tokensJson, actJson]) => {
+        if (tokensJson.ok === false) throw new Error(tokensJson.error || "Discovery scan failed.");
+        const tokens = (tokensJson.tokens ?? []) as LiveToken[];
+        setCreated(tokens.filter((t) => t.creator.toLowerCase() === address.toLowerCase()));
+        if (actJson.ok) {
+          setActivity(actJson.rows as ActivityRow[]);
+          setScanNote(`Scanned blocks ${actJson.fromBlock}–${actJson.toBlock}.`);
+        }
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Profile load failed."))
+      .finally(() => setLoading(false));
+  }, [address]);
 
   return (
     <div className="container page">
-      <h1>{creatorName}</h1>
+      <h1>{shortAddress(address)}</h1>
       <p className="muted">
-        Public profile · {CHAIN_NAME} (chain {CHAIN_ID}) · DEMO sample data
+        Public profile · {CHAIN_NAME} (chain {CHAIN_ID}) · Live chain data
       </p>
 
       {!isKnownChain ? (
@@ -124,8 +88,7 @@ export default function ProfilePage({
           <div className="strong">Unknown chain in the URL</div>
           <p className="small" style={{ margin: "6px 0 0" }}>
             This profile was requested for chain {chainId}, but this app only knows {CHAIN_NAME}{" "}
-            (chain {CHAIN_ID}). Launches below are matched by creator address only and may not
-            belong to chain {chainId}.
+            (chain {CHAIN_ID}).
           </p>
         </div>
       ) : null}
@@ -135,13 +98,6 @@ export default function ProfilePage({
           <dt>Address</dt>
           <dd className="mono" style={{ wordBreak: "break-all" }}>
             {address} <span className="muted">({shortAddress(address)})</span>
-          </dd>
-          <dt>Display name</dt>
-          <dd>
-            {creatorName}
-            {created.length === 0 ? (
-              <span className="muted"> — no launches by this address in the DEMO data</span>
-            ) : null}
           </dd>
           <dt>Explorer</dt>
           <dd>
@@ -156,10 +112,14 @@ export default function ProfilePage({
       </div>
 
       <h2>Created launches ({created.length})</h2>
-      {created.length === 0 ? (
+      {loading ? (
+        <p className="muted">Scanning for launches by this address…</p>
+      ) : error ? (
+        <div className="notice notice-red">{error}</div>
+      ) : created.length === 0 ? (
         <EmptyState
           title="No public launches"
-          body="This address has not created any launches in the DEMO sample data."
+          body="This address has not created any launches in the scanned range (last 50,000 blocks)."
           actionLabel="Browse launches"
           actionHref="/launches"
         />
@@ -174,7 +134,7 @@ export default function ProfilePage({
                   <div className="small muted">{t.symbol}</div>
                 </div>
               </div>
-              <p className="small muted">{t.description}</p>
+              <p className="small muted">{t.description || "No description in the launch metadata."}</p>
               <div style={{ marginBottom: 10 }}>
                 <PhaseBadge token={t} />
               </div>
@@ -186,49 +146,32 @@ export default function ProfilePage({
         </div>
       )}
 
-      {socials.length > 0 ? (
-        <>
-          <h2>Links</h2>
-          <ul>
-            {socials.map((s) => (
-              <li key={s.href}>
-                <a href={s.href} target="_blank" rel="noreferrer">
-                  {s.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-
       <h2>Public activity</h2>
       {activity.length === 0 ? (
         <p className="muted small">
-          No public activity recorded for this address in the DEMO sample data.
+          No public activity recorded for this address in the scanned range. {scanNote}
         </p>
       ) : (
         <div className="table-wrap">
           <table className="data">
             <thead>
               <tr>
-                <th>Time</th>
+                <th>Block</th>
                 <th>Type</th>
                 <th>Detail</th>
-                <th>Status</th>
+                <th>Transaction</th>
               </tr>
             </thead>
             <tbody>
               {activity.map((a) => (
-                <tr key={a.id}>
-                  <td className="small">{a.time}</td>
-                  <td>{a.type}</td>
+                <tr key={`${a.txHash}-${a.blockNumber}`}>
+                  <td>{a.blockNumber}</td>
+                  <td>{a.kind}</td>
                   <td style={{ whiteSpace: "normal" }}>{a.detail}</td>
                   <td>
-                    <span
-                      className={`badge ${a.status === "verified" ? "badge-green" : a.status === "pending" ? "badge-amber" : ""}`}
-                    >
-                      {a.status}
-                    </span>
+                    <a href={explorerTx(a.txHash)} target="_blank" rel="noreferrer" className="mono small">
+                      {shortAddress(a.txHash)}
+                    </a>
                   </td>
                 </tr>
               ))}
@@ -237,12 +180,9 @@ export default function ProfilePage({
         </div>
       )}
       <p className="small muted">
-        Only public launches, links and activity are shown here. Private drafts, settings and
+        Only public launches and activity are shown here. Private drafts, settings and
         operator data are never shown on a public profile.
       </p>
-
-      <h2>Report this profile</h2>
-      <ReportForm />
     </div>
   );
 }

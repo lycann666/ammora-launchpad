@@ -1,17 +1,25 @@
 # SETUP_REQUIRED — unresolved values and owner actions
 
-Everything below is a specific missing piece. Nothing here blocks local DEMO
-review; each item only gates the feature named next to it.
+Everything below is a specific missing piece. The app is LIVE on GIWA
+Sepolia — each item only gates the feature named next to it.
 
 ## 1. Launch policy (gates live token creation)
 
 - **Status:** No Config matching the Standard 6.5 WETH profile is registered.
+  Live Create is unavailable until the operator registers and records one.
+  **The proposal itself is now validated:** the curve was redesigned
+  2026-11-29 (segment re-derived for 7 WETH / 800M-token sale;
+  `assertAmmoraV4Config` passes, `POST /api/operator/config/build` returns
+  `ok:true`, tx 1 simulation from the fresh test wallet succeeds with
+  `estimateGas` 470,286 at block 42,581,605). What remains is the operator's
+  review + signature + recording — no further config-math work.
 - **Owner action:** In the operator workspace (Configs tab), review the
   Standard 6.5 WETH proposal — supply 1,000,000,000, sale 800,000,000,
   migration reserve 150,000,000, locked 50,000,000, quote capacity 7 WETH,
   migration fee 0.1 WETH — then register it with the operator wallet
-  (signature required). Until then, live Create stays unavailable and DEMO
-  creation remains usable.
+  (signature required) and record the new Config ID + hash on the same tab.
+  Until then, live Create stays unavailable. There is no fallback Config
+  and no substitute is ever used silently.
 - **Blocked identity (never usable):** chain 91342, Registry
   `0x6d043014972b87406C4757a5f2d655A24e0b0aF9`, Config 6, hash
   `0x6048908774397e0691bb0e19f72dabb790eb0d892d6081d3622b39e7f738e667`.
@@ -19,6 +27,8 @@ review; each item only gates the feature named next to it.
 ## 2. Storage provider (gates live token images/metadata)
 
 - **Status:** Local preview storage is active. No external provider connected.
+  Local file storage does NOT persist on serverless hosting — uploads made
+  on a serverless deployment are lost when the instance is replaced.
 - **Owner action:** Connect one provider once in the operator workspace
   (Media and storage tab). Recommended: Cloudinary (official console at
   https://cloudinary.com/console). Alternatives: Supabase Storage or Pinata
@@ -38,36 +48,47 @@ review; each item only gates the feature named next to it.
 
 ## 4. TradingView Advanced Charts (gates the full chart)
 
-- **Status:** The token pages show an explicitly labeled TradingView
-  Lightweight Charts preview using the app's own data adapter.
+- **Status:** Token pages show live curve state (reserves, graduation
+  progress) read from the chain. There is no price-history chart: no
+  price-history indexer exists, so no candles are shown rather than
+  invented ones. A TradingView Lightweight Charts preview is not used for
+  live prices.
 - **Owner action:** Supply authorized official Advanced Charts
   (charting-library) assets/access from TradingView for this deployment.
   The datafeed is already implemented; only the licensed library assets are
   missing. The Lightweight preview is not evidence that Advanced Charts
   passed.
 
-## 5. Discovery indexer (gates the live token feed)
+## 5. Discovery (live — bounded RPC scans)
 
-- **Status:** No authorized Ammora Data API is configured; bounded RPC
-  discovery is not set up yet. GIWA mode shows setup-required for the feed,
-  while direct-address token reads stay available.
-- **Owner action:** Provide an authorized Ammora Data API client/credentials
-  (server-side) or approve bounded RPC event discovery from the reviewed
-  factory start blocks.
+- **Status:** DONE in live mode. Discovery runs bounded `eth_getLogs` scans
+  against the launch factory (start block from the SDK's
+  `giwaSepoliaAutoRouteDeployment` catalog), in chunks of up to 2,000 blocks
+  and a window of up to 50,000 blocks per scan, then enriches each launch
+  with a live V4 curve read. Direct-address reads (paste a token/curve
+  address) work without any scan. No Ammora Data API is configured and none
+  is needed for the current feed.
+- **Limitation:** a launch created before the scanned window is not listed
+  until the window covers it — open it directly by token address instead.
+  No crawler runs continuously; scans run on demand when a page needs them.
 
 ## 6. Deployment target (gates publication)
 
 - **Status:** No hosting provider is connected; no remote resources exist.
-- **Owner action:** After local review, choose a provider/plan in the
-  operator Deployment tab and select the final **Deploy** action. The
-  workflow provisions remote database/storage/workers, applies migrations,
-  publishes, checks health and shows the public URL.
+  This app does not deploy itself — there is no Deploy button in the app.
+- **Owner action:** Deploy from the hosting provider (for example Vercel)
+  using the repository, after choosing a provider/plan. Until a target is
+  selected there is nothing to roll back. Note: local file storage does
+  not persist on serverless hosting (see §2) — connect a cloud storage
+  provider before publishing live assets.
 
-## 7. Faucet link (gates one-click testnet funding help)
+## 7. Faucet link (done — official GIWA faucet)
 
-- **Status:** No GIWA Sepolia faucet link is configured.
-- **Owner action:** Supply the official faucet URL to the operator; it will
-  appear on the Get started page and in funding help.
+- **Status:** DONE. The official GIWA faucet is https://faucet.giwa.io
+  (0.005 ETH per 24 hours, browser proof-of-work). It is linked from the
+  Get started page (§3 Funding) with the rate and the proof-of-work step
+  explained. GIWA testnet terms forbid automated/bulk faucet claims — the
+  app never automates faucet claims.
 
 ## 8. Terms, privacy and support channel (gates operational publication)
 
@@ -78,6 +99,8 @@ review; each item only gates the feature named next to it.
 ## 9. Fee recipients (gates live revenue policy)
 
 - **Status:** No operator/partner/LP recipient addresses are configured.
-- **Owner action:** Supply reviewed recipient addresses and the fee policy
-  through the operator Configs tab. Example beneficiaries are never
-  prefilled as policy.
+  Recipients are supplied per Config by the operator at registration time
+  (Operator → Configs → Register the Standard Config) and per launch at
+  creation time — never prefilled.
+- **Owner action:** Supply reviewed recipient addresses when registering
+  the Standard Config. Example beneficiaries are never prefilled as policy.

@@ -2,8 +2,7 @@
 // Server-only values live in .env.local and are validated at startup.
 
 export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || "My Launchpad";
-export const APP_MODE: "demo" | "giwa" =
-  process.env.NEXT_PUBLIC_APP_MODE === "giwa" ? "giwa" : "demo";
+export const APP_MODE: "giwa" = "giwa";
 
 export const CHAIN_ID = 91342;
 export const CHAIN_NAME = "GIWA Sepolia";

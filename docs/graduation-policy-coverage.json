@@ -1,15 +1,15 @@
 {
- "generatedAt": "2026-11-29T03:03:46.966832+00:00",
+ "generatedAt": "2026-11-29T04:35:00.000000+00:00",
  "defaultProfile": {
   "id": "standard-6-5-weth",
-  "label": "Standard target \u2014 6.5 WETH",
+  "label": "Standard target — 6.5 WETH",
   "quoteSymbol": "WETH",
   "quoteDecimals": 18,
   "targetHuman": "6.5",
   "migrationQuoteThresholdRaw": "6500000000000000000",
   "metric": "net quote reserve on the curve",
   "registeredConfigId": null,
-  "status": "proposal \u2014 no Config registered yet; registration needs operator wallet review and signature"
+  "status": "proposal — no Config registered yet; registration needs operator wallet review and signature"
  },
  "approvedScope": "The owner approved 6.5 WETH as the recommended default graduation target. This approval selects no Config ID, recipient, fee split, supply allocation, LP lock ratio or mainnet deployment.",
  "blockedConfig": {
@@ -45,36 +45,69 @@
  "cases": [
   {
    "case": "default 6.5 WETH in UI and downloads",
-   "result": "PASS \u2014 prefilled in create wizard policy step and operator Configs tab"
+   "result": "PASS — prefilled in create wizard policy step and operator Configs tab"
   },
   {
    "case": "18-decimal raw conversion",
-   "result": "PASS \u2014 6500000000000000000 raw units, bigint arithmetic in lib/amounts.ts"
+   "result": "PASS — 6500000000000000000 raw units, bigint arithmetic in lib/amounts.ts"
   },
   {
    "case": "Config #6 rejection",
-   "result": "PASS \u2014 blocked in planner, Create path and draft revalidation even if enabled"
+   "result": "PASS — blocked in planner, Create path and draft revalidation even if enabled"
   },
   {
    "case": "zero-threshold missing migration inventory",
-   "result": "PASS \u2014 reconcileCurveBudget returns ZERO_MIGRATION_BASE"
+   "result": "PASS — reconcileCurveBudget returns ZERO_MIGRATION_BASE"
   },
   {
    "case": "valid reserved-base policy",
-   "result": "PASS \u2014 standardPolicyProposal() reconciles"
+   "result": "PASS — standardPolicyProposal() reconciles"
   },
   {
    "case": "below-target preset renamed Standard",
-   "result": "BLOCKED by design \u2014 qualifiesAsStandard() requires exact 6500000000000000000 raw units"
+   "result": "BLOCKED by design — qualifiesAsStandard() requires exact 6500000000000000000 raw units"
   },
   {
    "case": "Config #10 as automatic replacement",
-   "result": "NOT DONE \u2014 #10 is not substituted; its historical testnet success does not qualify the 6.5 WETH profile"
+   "result": "NOT DONE — #10 is not substituted; its historical testnet success does not qualify the 6.5 WETH profile"
   },
   {
    "case": "live 6.5 WETH raise proof",
-   "result": "BLOCKED \u2014 fixture/offline planning does not prove a real raise; needs a registered Config + live curve (owner action)"
+   "result": "BLOCKED — fixture/offline planning does not prove a real raise; needs a registered Config + live curve (owner action)"
+  },
+  {
+   "case": "redesigned Standard segment passes SDK validation",
+   "result": "PASS — assertAmmoraV4Config OK on the exact constants; POST /api/operator/config/build returns ok:true; tx 1 simulation from fresh test wallet 0xf83216055c105F8983DD608E6601e3F39e319080 succeeds (eth_call 0x78 = 120, estimateGas 470286, block 42581605, 2026-11-29)"
+  },
+  {
+   "case": "budget check vs SDK check agreement (the §0 checking gap)",
+   "result": "PASS — reconcileCurveBudget() now takes the segment input and reconcileSegmentBudget() measures the actual segments; the old Config #6 segment fails reconcileSegmentBudget with CURVE_OVERSOLD / INSUFFICIENT_CURVE_QUOTE (regression tests in lib/graduation.test.ts + lib/standard-config.test.ts, 18 tests passing, tsc 0 errors)"
   }
  ],
- "liveBlocker": "No Config matching the Standard profile is registered yet. Live Create stays unavailable until the operator reviews and signs a reconciled Config registration; DEMO creation remains usable."
+ "liveBlocker": "Standard Config proposal now PASSES SDK validation (assert + build route + tx 1 simulation, 2026-11-29), but no Config matching the Standard profile is REGISTERED yet. Live Create stays unavailable until the operator reviews and signs the registration and records the new Config ID + hash (Operator → Configs → Register the Standard Config, then Record Config). DEMO creation remains usable.",
+ "segmentReconciliation": {
+  "redesignedAt": "2026-11-29 ~11:35 WIB",
+  "sizingPath": "@ammora-protocol/math 0.3.0 buildSingleSegmentCurve (re-exported by @ammora-protocol/sdk 0.3.9); startSqrtPrice from sqrtPriceX64FromPriceX128 at raw price 3.5; post-migration liquidity via concentratedLiquidityForAmounts; measured with maxBaseOutput / maxQuoteInput / concentratedAmountsForLiquidity. deriveConfigFromTemplate does NOT exist in SDK 0.3.9 (verified).",
+  "startSqrtPrice": "34510698112661885445",
+  "segmentUpperSqrtPrice": "86276745281654713614",
+  "segmentLiquidity": "46014264150215847259560282279749063211",
+  "maxBaseOutputRaw": "800000000000000000",
+  "maxQuoteInputRaw": "7000000000000000000",
+  "postMigrationSqrtMinPrice": "30183166127105871240",
+  "postMigrationSqrtMaxPrice": "129415117922482070421",
+  "postMigrationLiquidity": "38824535376744621126300000000000000000",
+  "grossMigrationBaseRaw": "150000000000000000",
+  "grossMigrationQuoteRaw": "6400000000000000000",
+  "checks": [
+   "maxBaseOutput 800000000 <= sale allocation 800000000 OK (exact)",
+   "maxQuoteInput 7 WETH >= quote capacity 7 WETH and >= threshold 6.5 WETH OK (exact)",
+   "totalSupply >= worstCaseCurveBaseSold + grossMigrationBaseRequired + lockedBaseTotal: 1000000000 = 800000000 + 150000000 + 50000000 OK (exact)",
+   "quoteReserveAfterSurplusAndMigrationFees >= grossMigrationQuoteRequired: 6.5 WETH collected - 6.4 WETH pool = 0.1 WETH surplus (= migration fee budget) OK",
+   "at migration baseReserve >= grossMigrationBaseRequired + lockedBaseTotal: 200000000 = 150000000 + 50000000 OK (exact)",
+   "migrationBaseThreshold = 0, grossMigrationBaseRequired is the derived destination amount 150000000 (never zero) OK",
+   "assertAmmoraV4Config passes on the exact constants (both curve-capacity and post-migration checks) OK",
+   "reconcileCurveBudget(proposal, segmentInput) agrees with assertAmmoraV4Config (segment-level check in lib/graduation.ts) OK"
+  ],
+  "verdict": "PASS (measured, exact raw integers; on-chain registration still requires operator review and signature)"
+ }
 }

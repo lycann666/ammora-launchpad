@@ -27,11 +27,8 @@ export default function TermsPage() {
           The Service operates on the GIWA Sepolia test network (chain 91342) only. All tokens,
           balances and transactions on this network are test artifacts with no real-world monetary
           value. Nothing on this network should be treated as an investment, and testnet activity
-          creates no claim to any real asset.
-        </p>
-        <p>
-          The application currently runs in DEMO mode. Sample tokens shown in the interface are
-          labeled demo data and are not live chain data.
+          creates no claim to any real asset. Figures shown in the Service are read live from the
+          test network.
         </p>
       </div>
 
@@ -69,7 +66,7 @@ export default function TermsPage() {
       <div className="card">
         <p>
           The Service is provided as-is, without warranties of any kind. The operator is not liable
-          for testnet losses, failed or pending transactions, incorrect demo data, or downtime. The
+          for testnet losses, failed or pending transactions, incorrect data, or downtime. The
           operator may change, suspend or discontinue the Service at any time.
         </p>
       </div>

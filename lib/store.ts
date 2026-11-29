@@ -7,7 +7,6 @@ export const LS_KEYS = {
   watchlist: "mylaunchpad.watchlist.v1",
   draft: "mylaunchpad.create-draft.v1",
   settings: "mylaunchpad.settings.v1",
-  scenario: "mylaunchpad.scenario.v1",
   recentSearches: "mylaunchpad.recent-searches.v1",
   locks: "mylaunchpad.locks.v1",
 } as const;

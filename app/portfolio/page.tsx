@@ -1,87 +1,108 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useScenario } from "@/components/ScenarioContext";
 import { useWallet } from "@/lib/wallet";
-import { APP_MODE, CHAIN_ID, CHAIN_NAME } from "@/lib/config";
-import {
-  DEMO_ACTIVITY,
-  DEMO_LOCKS,
-  DEMO_POSITIONS,
-  DEMO_TOKENS,
-  HOLDER_HOLDINGS,
-  phaseLabel,
-} from "@/lib/demo-data";
-import { formatNumber, shortAddress } from "@/lib/amounts";
+import { CHAIN_ID, CHAIN_NAME } from "@/lib/config";
+import { formatNumber, formatUnits, shortAddress } from "@/lib/amounts";
 import { EmptyState, Metric, PhaseBadge } from "@/components/ui";
 import { TokenArt, tokenUrl } from "@/components/tokens";
+import type { LiveToken } from "@/lib/live";
 
-const TABS = ["holdings", "positions", "releases", "created", "activity"] as const;
+const TABS = ["holdings", "created", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function tabLabel(tab: Tab): string {
-  return tab === "holdings"
-    ? "Holdings"
-    : tab === "positions"
-      ? "Positions"
-      : tab === "releases"
-        ? "Releases"
-        : tab === "created"
-          ? "Created"
-          : "Activity";
+  return tab === "holdings" ? "Holdings" : tab === "created" ? "Created" : "Activity";
 }
 
-function statusBadge(status: string): string {
-  if (status === "verified") return "badge badge-green";
-  if (status === "pending") return "badge badge-amber";
-  return "badge";
+interface HoldingRow {
+  token: LiveToken;
+  balanceRaw: string;
+}
+
+interface ActivityRow {
+  kind: string;
+  blockNumber: string;
+  txHash: string;
+  token?: string;
+  detail: string;
 }
 
 function PortfolioInner() {
-  const { scenario, address: scenarioAddress } = useScenario();
   const { state: walletState, connect } = useWallet();
   const searchParams = useSearchParams();
   const rawTab = searchParams.get("tab") ?? "holdings";
   const tab: Tab = (TABS as readonly string[]).includes(rawTab) ? (rawTab as Tab) : "holdings";
 
   const walletAddress = walletState.status === "connected" ? walletState.address : null;
-  const displayAddress = walletAddress ?? scenarioAddress;
-  const isVisitor = scenario === "visitor" && !walletAddress;
+  const [holdings, setHoldings] = useState<HoldingRow[]>([]);
+  const [created, setCreated] = useState<LiveToken[]>([]);
+  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [scanNote, setScanNote] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const holdings = HOLDER_HOLDINGS.map((h) => ({
-    ...h,
-    token: DEMO_TOKENS.find((t) => t.symbol === h.symbol),
-  })).filter((h): h is typeof h & { token: NonNullable<typeof h.token> } => Boolean(h.token));
-
-  const valuedHoldings = holdings.filter((h) => h.valueUsd !== null);
-  const unvaluedCount = holdings.length - valuedHoldings.length;
-  const totalValueUsd = valuedHoldings.reduce((s, h) => s + (h.valueUsd ?? 0), 0);
-
-  const positions = DEMO_POSITIONS.filter((p) => !displayAddress || p.owner === displayAddress || scenario === "holder");
-  const myLocks =
-    displayAddress != null
-      ? DEMO_LOCKS.filter((l) => l.recipient.toLowerCase() === displayAddress.toLowerCase())
-      : [];
-  const locksToShow = myLocks.length > 0 ? myLocks : DEMO_LOCKS;
-  const createdTokens =
-    displayAddress != null
-      ? DEMO_TOKENS.filter((t) => t.creator.toLowerCase() === displayAddress.toLowerCase())
-      : [];
-  const pendingOps = DEMO_ACTIVITY.filter((a) => a.status === "pending");
+  useEffect(() => {
+    if (!walletAddress) {
+      setHoldings([]);
+      setCreated([]);
+      setActivity([]);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    (async () => {
+      try {
+        const [tokensRes, actRes] = await Promise.all([
+          fetch("/api/tokens?window=50000"),
+          fetch(`/api/activity?address=${walletAddress}&window=50000`),
+        ]);
+        const tokensJson = await tokensRes.json();
+        const actJson = await actRes.json();
+        if (cancelled) return;
+        if (tokensJson.ok === false) throw new Error(tokensJson.error || "Discovery scan failed.");
+        const tokens = (tokensJson.tokens ?? []) as LiveToken[];
+        setCreated(tokens.filter((t) => t.creator.toLowerCase() === walletAddress.toLowerCase()));
+        if (actJson.ok) {
+          setActivity(actJson.rows as ActivityRow[]);
+          setScanNote(`Scanned blocks ${actJson.fromBlock}–${actJson.toBlock}.`);
+        }
+        const rows: HoldingRow[] = [];
+        for (const t of tokens) {
+          try {
+            const b = await fetch(`/api/balance?address=${walletAddress}&token=${t.address}`);
+            const bj = await b.json();
+            if (bj.ok && bj.tokenRaw && BigInt(bj.tokenRaw) > 0n) rows.push({ token: t, balanceRaw: bj.tokenRaw });
+          } catch { /* skip unreadable balance */ }
+          if (cancelled) return;
+        }
+        if (!cancelled) setHoldings(rows);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Portfolio load failed.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [walletAddress]);
 
   return (
     <div className="container page">
       <h1>Portfolio</h1>
       <p className="muted">
-        Your account on {CHAIN_NAME} (chain {CHAIN_ID}) · {APP_MODE === "demo" ? "DEMO — sample data, not live chain data" : ""}
+        Your account on {CHAIN_NAME} (chain {CHAIN_ID}) · Live chain data. No USD valuation is shown — there is no
+        authorized price feed for these tokens.
       </p>
 
       <div className="card" style={{ marginBottom: 16 }}>
         <dl className="kv">
           <dt>Account</dt>
-          <dd className="mono">{displayAddress ?? "Not connected"}</dd>
+          <dd className="mono">{walletAddress ?? "Not connected"}</dd>
           <dt>Network</dt>
           <dd>
             {CHAIN_NAME} · chain {CHAIN_ID}
@@ -91,29 +112,15 @@ function PortfolioInner() {
               </span>
             ) : null}
           </dd>
-          <dt>Preview persona</dt>
-          <dd>
-            {scenario === "visitor"
-              ? "Visitor (disconnected)"
-              : scenario === "holder"
-                ? "Holder — Dana (fictional)"
-                : scenario === "creator"
-                  ? "Creator — Mira Chen (fictional)"
-                  : scenario === "recipient"
-                    ? "Release recipient — Aya (fictional)"
-                    : "Operator (fictional preview)"}
-            {walletAddress ? " · connected wallet shown instead of the persona address" : ""}
-          </dd>
         </dl>
       </div>
 
-      {isVisitor ? (
+      {!walletAddress ? (
         <>
           <div className="notice notice-blue">
             <div className="strong">Connect your wallet to see your portfolio</div>
             <p className="small" style={{ margin: "6px 0 10px" }}>
-              Nothing is shown until you connect — this page does not invent holdings for a
-              disconnected visitor.
+              Nothing is shown until you connect — this page does not invent holdings for a disconnected visitor.
             </p>
             <button className="btn btn-primary" onClick={() => void connect()}>
               Connect wallet
@@ -124,7 +131,7 @@ function PortfolioInner() {
           </div>
           <EmptyState
             title="No portfolio yet"
-            body="This is your first visit. Connect a wallet (or pick a preview persona from the scenario bar) and your holdings, positions, releases and activity will appear here."
+            body="Connect a wallet and your live holdings, created launches and activity will appear here."
             actionLabel="Browse launches"
             actionHref="/launches"
           />
@@ -133,37 +140,17 @@ function PortfolioInner() {
         <>
           <div className="card" style={{ marginBottom: 8 }}>
             <div className="grid grid-3">
-              <Metric
-                label="Portfolio value (valued holdings only)"
-                value={totalValueUsd > 0 ? `$${formatNumber(totalValueUsd)}` : "Valuation unavailable"}
-                sub={
-                  unvaluedCount > 0
-                    ? `${valuedHoldings.length} of ${holdings.length} holdings have a sourced price · ${unvaluedCount} holding without a price is excluded, not counted as $0`
-                    : `${holdings.length} holdings with sourced prices`
-                }
-              />
-              <Metric label="Holdings" value={String(holdings.length)} sub="DEMO sample holdings" />
-              <Metric
-                label="Liquidity positions"
-                value={String(positions.length)}
-                sub={`Claimable fees kept separate from principal — see Positions`}
-              />
+              <Metric label="Holdings" value={loading ? "…" : String(holdings.length)} sub="Discovered tokens with a nonzero balance" />
+              <Metric label="Launches created" value={loading ? "…" : String(created.length)} sub="In the scanned range (last 50,000 blocks)" />
+              <Metric label="Activity rows" value={loading ? "…" : String(activity.length)} sub="Launch + transfer events in the scanned range" />
             </div>
             <p className="small muted" style={{ margin: "12px 0 0" }}>
-              Denomination: USD. Coverage: valued holdings only (see note above). As of: DEMO
-              sample data dated 29 Nov 2026 — not live chain data, and not a live price feed.
+              Balances are live ERC20 reads for tokens found by the discovery scan. Tokens outside the scanned range
+              are not shown. {scanNote}
             </p>
           </div>
 
-          {pendingOps.length > 0 ? (
-            <div className="notice notice-amber">
-              <div className="strong">Pending operations stay visible</div>
-              <p className="small" style={{ margin: "6px 0 0" }}>
-                {pendingOps.map((op) => `${op.detail} (${op.time})`).join(" · ")} — still pending,
-                not confirmed. See the Activity tab for the full list.
-              </p>
-            </div>
-          ) : null}
+          {error ? <div className="notice notice-red">{error}</div> : null}
 
           <div className="tabs" role="tablist" aria-label="Portfolio sections">
             {TABS.map((t) => (
@@ -180,10 +167,12 @@ function PortfolioInner() {
           </div>
 
           {tab === "holdings" ? (
-            holdings.length === 0 ? (
+            loading ? (
+              <p className="muted">Reading live balances…</p>
+            ) : holdings.length === 0 ? (
               <EmptyState
                 title="No holdings"
-                body="This account holds no tokens in the DEMO sample data."
+                body="This account holds no discovered tokens with a nonzero balance in the scanned range."
                 actionLabel="Browse launches"
                 actionHref="/launches"
               />
@@ -194,8 +183,6 @@ function PortfolioInner() {
                     <tr>
                       <th>Token</th>
                       <th className="num">Balance</th>
-                      <th className="num">Price</th>
-                      <th className="num">Value</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -210,17 +197,7 @@ function PortfolioInner() {
                             </span>
                           </Link>
                         </td>
-                        <td className="num">{formatNumber(h.balance, 0)}</td>
-                        <td className="num">
-                          {h.valueUsd !== null ? `$${h.token.priceUsd.toFixed(4)}` : "—"}
-                        </td>
-                        <td className="num">
-                          {h.valueUsd !== null ? (
-                            `$${formatNumber(h.valueUsd)}`
-                          ) : (
-                            <span className="muted">Valuation unavailable</span>
-                          )}
-                        </td>
+                        <td className="num">{formatUnits(BigInt(h.balanceRaw), h.token.decimals, 2)} {h.token.symbol}</td>
                         <td>
                           <Link className="btn btn-sm" href={tokenUrl(h.token)}>
                             Open
@@ -237,97 +214,19 @@ function PortfolioInner() {
             )
           ) : null}
 
-          {tab === "positions" ? (
-            positions.length === 0 ? (
-              <EmptyState
-                title="No liquidity positions"
-                body="This account has no liquidity positions in the DEMO sample data."
-                actionLabel="Browse launches"
-                actionHref="/launches"
-              />
-            ) : (
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th>Model / pool</th>
-                      <th>Key</th>
-                      <th className="num">Principal</th>
-                      <th className="num">Claimable fees</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {positions.map((p) => (
-                      <tr key={p.key}>
-                        <td>
-                          <div className="strong">{p.model}</div>
-                          <div className="small muted">{p.pool}</div>
-                        </td>
-                        <td className="mono small">{p.key}</td>
-                        <td className="num">${formatNumber(p.principalUsd)}</td>
-                        <td className="num">${formatNumber(p.feesUsd)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )
-          ) : null}
-
-          {tab === "releases" ? (
-            <div>
-              <p className="small muted">
-                {myLocks.length > 0
-                  ? "Vesting releases for this account (release-recipient preview)."
-                  : "No releases belong to this account in the DEMO data — showing the releases for the release-recipient preview persona (Aya) instead."}
-              </p>
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th>Lock</th>
-                      <th className="num">Total</th>
-                      <th className="num">Vested</th>
-                      <th className="num">Claimed</th>
-                      <th className="num">Claimable</th>
-                      <th>Next release</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {locksToShow.map((l) => (
-                      <tr key={l.id}>
-                        <td>
-                          <Link href={`/vesting/${CHAIN_ID}/${l.id}`}>{l.token}</Link>
-                          <div className="small muted mono">{shortAddress(l.id)}</div>
-                        </td>
-                        <td className="num">{formatNumber(l.total, 0)}</td>
-                        <td className="num">{formatNumber(l.vested, 0)}</td>
-                        <td className="num">{formatNumber(l.claimed, 0)}</td>
-                        <td className="num">{formatNumber(l.claimable, 0)}</td>
-                        <td>{l.nextRelease}</td>
-                        <td>
-                          <span className="badge">{l.status}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : null}
-
           {tab === "created" ? (
-            createdTokens.length === 0 ? (
+            loading ? (
+              <p className="muted">Scanning for your launches…</p>
+            ) : created.length === 0 ? (
               <EmptyState
                 title="No launches created"
-                body="This account has not created any launches in the DEMO sample data."
+                body="This account has not created any launches in the scanned range (last 50,000 blocks)."
                 actionLabel="Create a launch"
                 actionHref="/create"
               />
             ) : (
               <div className="grid grid-3">
-                {createdTokens.map((t) => (
+                {created.map((t) => (
                   <div className="card" key={t.address}>
                     <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
                       <TokenArt token={t} size={48} />
@@ -336,19 +235,15 @@ function PortfolioInner() {
                         <div className="small muted">{t.symbol}</div>
                       </div>
                     </div>
-                    <p className="small muted">{t.description}</p>
+                    <p className="small muted">{t.description || "No description in the launch metadata."}</p>
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                       <PhaseBadge token={t} />
-                      <span className="small muted">{phaseLabel(t)}</span>
                     </div>
                     <div style={{ marginTop: 10 }}>
                       <Link className="btn btn-sm" href={tokenUrl(t)}>
                         Open
                       </Link>{" "}
-                      <Link
-                        className="btn btn-sm"
-                        href={`/creator/${t.chainId}/${t.address}`}
-                      >
+                      <Link className="btn btn-sm" href={`/creator/${t.chainId}/${t.address}`}>
                         Manage
                       </Link>
                     </div>
@@ -359,35 +254,50 @@ function PortfolioInner() {
           ) : null}
 
           {tab === "activity" ? (
-            <div className="table-wrap">
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Type</th>
-                    <th>Detail</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {DEMO_ACTIVITY.map((a) => (
-                    <tr key={a.id}>
-                      <td className="small">{a.time}</td>
-                      <td>{a.type}</td>
-                      <td>{a.detail}</td>
-                      <td>
-                        <span className={statusBadge(a.status)}>{a.status}</span>
-                      </td>
+            loading ? (
+              <p className="muted">Scanning activity…</p>
+            ) : activity.length === 0 ? (
+              <EmptyState
+                title="No activity in the scanned range"
+                body="No launch or transfer events for this account were found in the last 50,000 blocks."
+                actionLabel="Browse launches"
+                actionHref="/launches"
+              />
+            ) : (
+              <div className="table-wrap">
+                <table className="data">
+                  <thead>
+                    <tr>
+                      <th>Block</th>
+                      <th>Type</th>
+                      <th>Detail</th>
+                      <th>Transaction</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="small muted" style={{ marginTop: 10 }}>
-                Full timeline with receipts, filters and export lives on the{" "}
-                <Link href="/activity">Activity page</Link>.
-              </p>
-            </div>
+                  </thead>
+                  <tbody>
+                    {activity.map((a) => (
+                      <tr key={`${a.txHash}-${a.blockNumber}`}>
+                        <td>{a.blockNumber}</td>
+                        <td>{a.kind}</td>
+                        <td>{a.detail}</td>
+                        <td>
+                          <a href={`https://sepolia-explorer.giwa.io/tx/${a.txHash}`} target="_blank" rel="noreferrer" className="mono small">
+                            {shortAddress(a.txHash)}
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
           ) : null}
+
+          <p className="small muted" style={{ marginTop: 16 }}>
+            Liquidity positions are not shown here: no ARL/ALMM deployment is verified on GIWA Sepolia in this
+            profile, so positions cannot be read honestly. See <Link href="/liquidity">Liquidity</Link>. Vesting
+            releases live on <Link href="/vesting">Releases</Link> and are read from the real TokenLock deployment.
+          </p>
         </>
       )}
     </div>

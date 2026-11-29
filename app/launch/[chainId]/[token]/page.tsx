@@ -1,52 +1,99 @@
 "use client";
 
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { tokenByAddress, tokenArtwork, tradesFor, holdersFor, DEMO_LOCKS, phaseLabel, progressPct } from "@/lib/demo-data";
-import { formatCompact, formatNumber, shortAddress } from "@/lib/amounts";
+import { tokenArtwork, progressPct, phaseLabel, type LiveToken } from "@/lib/live";
+import { formatNumber, formatUnits, shortAddress } from "@/lib/amounts";
 import { CHAIN_NAME, explorerAddress, explorerTx } from "@/lib/config";
+import { useWallet } from "@/lib/wallet";
 import { Metric, PhaseBadge, PhaseProgress, EmptyState } from "@/components/ui";
 import { TokenArt, WatchButton, tokenUrl } from "@/components/tokens";
 import { ChartPanel } from "@/components/ChartPanel";
 import { TradePanel } from "@/components/TradePanel";
 
-type TabId = "trades" | "holders" | "about" | "releases";
+type TabId = "activity" | "about" | "graduation";
 const TABS: { id: TabId; label: string }[] = [
-  { id: "trades", label: "Trades" },
-  { id: "holders", label: "Holders" },
+  { id: "activity", label: "Activity" },
   { id: "about", label: "About" },
-  { id: "releases", label: "Releases" },
+  { id: "graduation", label: "Graduation" },
 ];
 
 function tabFromParam(value: string | null): TabId {
-  return TABS.some((t) => t.id === value) ? (value as TabId) : "trades";
+  return TABS.some((t) => t.id === value) ? (value as TabId) : "activity";
+}
+
+interface ActivityRow {
+  kind: string;
+  blockNumber: string;
+  txHash: string;
+  token?: string;
+  from?: string;
+  to?: string;
+  valueRaw?: string;
+  detail: string;
 }
 
 function TokenDetailInner({ chainId, tokenAddress }: { chainId: string; tokenAddress: string }) {
   const searchParams = useSearchParams();
   const tab = tabFromParam(searchParams?.get("tab"));
   const [copied, setCopied] = useState<string | null>(null);
-  const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState("Suspicious or misleading information");
-  const [reportDetail, setReportDetail] = useState("");
-  const [reportSent, setReportSent] = useState(false);
+  const [token, setToken] = useState<LiveToken | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [activityNote, setActivityNote] = useState("");
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [graduating, setGraduating] = useState(false);
+  const [gradError, setGradError] = useState<string | null>(null);
+  const [gradTx, setGradTx] = useState<string | null>(null);
+  const { state: walletState, sendTransaction } = useWallet();
 
-  const token = tokenByAddress(Number(chainId), tokenAddress);
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    fetch(`/api/token/${tokenAddress}`)
+      .then(async (r) => {
+        const json = await r.json();
+        if (!r.ok || !json.ok) throw new Error(json.error || "Token could not be read.");
+        setToken(json.token as LiveToken);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Token could not be read."))
+      .finally(() => setLoading(false));
+  }, [tokenAddress]);
 
-  if (!token) {
+  useEffect(() => {
+    if (!token) return;
+    setActivityLoading(true);
+    fetch(`/api/activity?address=${token.creator}&window=10000&token=${token.address}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.ok) {
+          setActivity(j.rows as ActivityRow[]);
+          setActivityNote(`Scanned blocks ${j.fromBlock}–${j.toBlock}. Only transfers involving the creator and this token are shown in this range.`);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => setActivityLoading(false));
+  }, [token]);
+
+  if (loading) {
+    return (
+      <div className="container page">
+        <p className="muted">Reading {tokenAddress} live from GIWA Sepolia…</p>
+      </div>
+    );
+  }
+
+  if (!token || error) {
     return (
       <div className="container page">
         <h1>Token not found</h1>
         <p className="muted">
-          No token with address <span className="mono">{tokenAddress}</span> was found on chain {chainId} ({CHAIN_NAME}).
+          {error || `No live launch data for address ${tokenAddress} on chain ${chainId} (${CHAIN_NAME}).`}
         </p>
         <div className="card">
-          <p className="small">
-            Direct-address lookup in GIWA mode is available once the indexer is configured. Until then, only
-            tokens in the DEMO index can be opened by address.
-          </p>
-          <p className="small">Check the address for typos, or browse the tokens that are currently indexed.</p>
+          <p className="small">Check the address for typos, or browse the launches found by the discovery scan.</p>
           <Link className="btn btn-primary" href="/launches">Back to Discover</Link>
         </div>
       </div>
@@ -64,21 +111,31 @@ function TokenDetailInner({ chainId, tokenAddress }: { chainId: string; tokenAdd
     }
   };
 
-  const trades = tradesFor(token);
-  const holders = holdersFor(token);
-  const locks = DEMO_LOCKS.filter((l) => l.tokenAddress.toLowerCase() === token.address.toLowerCase());
   const pct = progressPct(token);
-  const socials = [
-    token.website ? { label: "Website", href: token.website } : null,
-    token.x ? { label: "X", href: token.x } : null,
-    token.telegram ? { label: "Telegram", href: token.telegram } : null,
-  ].filter((s): s is { label: string; href: string } => s !== null);
-
   const tabHref = (id: TabId) => `${tokenUrl(token)}?tab=${id}`;
+
+  const graduate = async () => {
+    setGradError(null);
+    if (walletState.status !== "connected") {
+      setGradError("Connect your wallet first — graduation is a real transaction signed by your wallet.");
+      return;
+    }
+    setGraduating(true);
+    try {
+      const res = await fetch(`/api/curve/${token.curve}/graduate`, { method: "POST" });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Could not plan graduation.");
+      const hash = await sendTransaction({ to: json.planned.to, data: json.planned.data, value: json.planned.value === "0" ? "0x0" : `0x${BigInt(json.planned.value).toString(16)}` });
+      setGradTx(hash);
+    } catch (e) {
+      setGradError(e instanceof Error ? e.message : "Graduation failed.");
+    } finally {
+      setGraduating(false);
+    }
+  };
 
   return (
     <div className="container page">
-      {/* Identity strip */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
           <TokenArt token={token} size={64} />
@@ -87,9 +144,9 @@ function TokenDetailInner({ chainId, tokenAddress }: { chainId: string; tokenAdd
               <h1 style={{ margin: 0 }}>{token.name}</h1>
               <span className="strong muted">{token.symbol}</span>
               <PhaseBadge token={token} />
-              <span className="badge">DEMO</span>
+              <span className="badge badge-green">Live</span>
             </div>
-            <p className="muted" style={{ margin: "6px 0" }}>{token.description}</p>
+            <p className="muted" style={{ margin: "6px 0" }}>{token.description || "No description in the launch metadata."}</p>
             <div className="small" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               <span>{CHAIN_NAME} ({token.chainId})</span>
               <a className="mono" href={explorerAddress(token.address)} target="_blank" rel="noreferrer">
@@ -106,85 +163,32 @@ function TokenDetailInner({ chainId, tokenAddress }: { chainId: string; tokenAdd
             <div className="small" style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
               <span>
                 Creator:{" "}
-                <Link href={`/profile/${token.chainId}/${token.creator}`}>
-                  {token.creatorName} ({shortAddress(token.creator)})
-                </Link>
+                <Link href={`/profile/${token.chainId}/${token.creator}`}>{shortAddress(token.creator)}</Link>
               </span>
-              {socials.map((s) => (
-                <a key={s.label} href={s.href} target="_blank" rel="noreferrer">{s.label}</a>
-              ))}
-              <button className="btn btn-sm" onClick={() => { setReportOpen((v) => !v); setReportSent(false); }}>
-                Report
-              </button>
+              <span>
+                Curve: <a className="mono" href={explorerAddress(token.curve)} target="_blank" rel="noreferrer">{shortAddress(token.curve)}</a>
+              </span>
+              <span>Config #{token.configId}</span>
             </div>
           </div>
         </div>
-
-        {reportOpen ? (
-          <div style={{ marginTop: 16, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-            {reportSent ? (
-              <div className="notice notice-amber" style={{ marginBottom: 0 }}>
-                Report delivery is not configured yet — nothing was sent. Your report was not submitted anywhere.
-              </div>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setReportSent(true);
-                }}
-              >
-                <h3 style={{ marginTop: 0 }}>Report this token</h3>
-                <label className="field" htmlFor="report-reason">Reason</label>
-                <select id="report-reason" className="select" value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
-                  <option>Suspicious or misleading information</option>
-                  <option>Impersonation</option>
-                  <option>Spam</option>
-                  <option>Other</option>
-                </select>
-                <label className="field" htmlFor="report-detail">Details (optional)</label>
-                <textarea
-                  id="report-detail"
-                  className="textarea"
-                  rows={3}
-                  value={reportDetail}
-                  onChange={(e) => setReportDetail(e.target.value)}
-                  placeholder="What looks wrong about this token?"
-                />
-                <div style={{ marginTop: 10 }}>
-                  <button className="btn btn-primary" type="submit">Submit report</button>
-                </div>
-                <p className="small muted">Reports are reviewed by the operator once delivery is configured.</p>
-              </form>
-            )}
-          </div>
-        ) : null}
       </div>
 
-      {/* Stats row */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="grid grid-4">
-          <Metric label="Price" value={`$${token.priceUsd.toFixed(4)}`} sub="DEMO sample price" />
-          <Metric
-            label="Market cap"
-            value={formatCompact(token.marketCapUsd)}
-            sub={`Price × total supply (${formatNumber(token.supply, 0)} ${token.symbol})`}
-          />
-          <Metric
-            label="24h change"
-            value={`${token.change24hPct >= 0 ? "+" : ""}${token.change24hPct.toFixed(1)}%`}
-            sub={`Volume 24h ${formatCompact(token.volume24hUsd)}`}
-          />
-          <Metric label="Holders" value={token.holders.toLocaleString()} sub={`${token.buyers24h} buyers in the last 24h (DEMO)`} />
+          <Metric label="Quote reserve" value={`${formatNumber(token.quoteReserveWeth, 4)} WETH`} sub="Live curve reserve" />
+          <Metric label="Graduation target" value={`${formatNumber(token.targetWeth, 2)} WETH`} sub="Migration quote threshold" />
+          <Metric label="Progress" value={`${pct.toFixed(1)}%`} sub={phaseLabel(token)} />
+          <Metric label="Total supply" value={token.totalSupplyRaw ? formatUnits(BigInt(token.totalSupplyRaw), token.decimals, 0) : "—"} sub={`${token.symbol} · ${token.decimals} decimals`} />
         </div>
         <div style={{ marginTop: 14 }}>
           <PhaseProgress token={token} />
         </div>
         <p className="small muted" style={{ marginBottom: 0 }}>
-          All figures on this page are DEMO sample data, not live chain data.
+          Live chain data at block {token.blockNumber}. No price, market cap or holder count is shown — there is no authorized indexer for those figures on GIWA Sepolia.
         </p>
       </div>
 
-      {/* Main + sidebar */}
       <div className="grid grid-2" style={{ alignItems: "start" }}>
         <div style={{ minWidth: 0 }}>
           <ChartPanel token={token} />
@@ -197,35 +201,30 @@ function TokenDetailInner({ chainId, tokenAddress }: { chainId: string; tokenAdd
             ))}
           </div>
 
-          {tab === "trades" ? (
+          {tab === "activity" ? (
             <div>
-              <h2 style={{ marginTop: 0 }}>Recent trades <span className="badge">DEMO</span></h2>
-              {trades.length === 0 ? (
-                <EmptyState title="No trades yet" body="No trades have been recorded for this token." />
+              <h2 style={{ marginTop: 0 }}>Activity</h2>
+              {activityLoading ? (
+                <p className="muted small">Scanning recent blocks for this token…</p>
+              ) : activity.length === 0 ? (
+                <EmptyState
+                  title="No activity in the scanned range"
+                  body="No transfers involving the creator and this token were found in the last 10,000 blocks. Older activity outside the range is not shown."
+                />
               ) : (
                 <div className="table-wrap">
                   <table className="data">
                     <thead>
-                      <tr>
-                        <th>Time (UTC)</th><th>Side</th><th className="num">Amount</th>
-                        <th className="num">Quote (WETH)</th><th className="num">Price</th><th>Account</th><th>Transaction</th>
-                      </tr>
+                      <tr><th>Block</th><th>Event</th><th>Detail</th><th>Transaction</th></tr>
                     </thead>
                     <tbody>
-                      {trades.map((tr) => (
-                        <tr key={tr.hash}>
-                          <td>{tr.time}</td>
+                      {activity.map((a) => (
+                        <tr key={`${a.txHash}-${a.blockNumber}`}>
+                          <td>{a.blockNumber}</td>
+                          <td><span className="badge">{a.kind}</span></td>
+                          <td className="small">{a.detail}</td>
                           <td>
-                            <span className={`badge ${tr.side === "buy" ? "badge-green" : "badge-red"}`}>{tr.side}</span>
-                          </td>
-                          <td className="num">{formatNumber(tr.amountToken, 0)} {token.symbol}</td>
-                          <td className="num">{formatNumber(tr.amountQuote, 4)}</td>
-                          <td className="num">${tr.priceUsd.toFixed(4)}</td>
-                          <td className="mono small">{tr.account}</td>
-                          <td>
-                            <Link href={`/transactions/${token.chainId}/${tr.hash}`} className="mono small">
-                              {shortAddress(tr.hash)}
-                            </Link>
+                            <a href={explorerTx(a.txHash)} target="_blank" rel="noreferrer" className="mono small">{shortAddress(a.txHash)}</a>
                           </td>
                         </tr>
                       ))}
@@ -233,127 +232,78 @@ function TokenDetailInner({ chainId, tokenAddress }: { chainId: string; tokenAdd
                   </table>
                 </div>
               )}
-              <p className="small muted">Trade times and amounts are deterministic DEMO samples.</p>
-            </div>
-          ) : null}
-
-          {tab === "holders" ? (
-            <div>
-              <h2 style={{ marginTop: 0 }}>Holders <span className="badge">DEMO</span></h2>
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr><th>#</th><th>Address</th><th className="num">Balance</th><th className="num">Share</th></tr>
-                  </thead>
-                  <tbody>
-                    {holders.map((h, i) => (
-                      <tr key={h.address}>
-                        <td>{i + 1}</td>
-                        <td className="mono small">
-                          {h.address === token.creator ? (
-                            <Link href={`/profile/${token.chainId}/${token.creator}`}>{h.address} (creator)</Link>
-                          ) : (
-                            h.address
-                          )}
-                        </td>
-                        <td className="num">{formatNumber(h.balance, 0)} {token.symbol}</td>
-                        <td className="num">{h.sharePct.toFixed(1)}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="small muted">
-                Holder snapshot is a DEMO sample. Snapshot block: not published for DEMO data — a live snapshot
-                would state the exact block it was taken at.
-              </p>
+              <p className="small muted">{activityNote}</p>
             </div>
           ) : null}
 
           {tab === "about" ? (
             <div>
               <h2 style={{ marginTop: 0 }}>About {token.name}</h2>
-              <p>{token.description}</p>
+              <p>{token.description || "No description in the launch metadata."}</p>
               <dl className="kv">
                 <dt>Creator</dt>
                 <dd>
-                  <Link href={`/profile/${token.chainId}/${token.creator}`}>
-                    {token.creatorName} ({shortAddress(token.creator)})
-                  </Link>
+                  <Link href={`/profile/${token.chainId}/${token.creator}`}>{shortAddress(token.creator)}</Link>
                 </dd>
                 <dt>Token address</dt>
                 <dd className="mono small">{token.address}</dd>
+                <dt>Curve address</dt>
+                <dd className="mono small">{token.curve}</dd>
                 <dt>Chain</dt>
                 <dd>{CHAIN_NAME} ({token.chainId})</dd>
                 <dt>Supply</dt>
-                <dd>{formatNumber(token.supply, 0)} {token.symbol} · {token.decimals} decimals</dd>
+                <dd>{token.totalSupplyRaw ? `${formatUnits(BigInt(token.totalSupplyRaw), token.decimals, 0)} ${token.symbol}` : "—"} · {token.decimals} decimals</dd>
                 <dt>Graduation target</dt>
-                <dd>{token.targetLabel} · {formatNumber(token.quoteReserveWeth, 2)} / {formatNumber(token.targetWeth, 2)} WETH collected</dd>
+                <dd>{formatNumber(token.quoteReserveWeth, 2)} / {formatNumber(token.targetWeth, 2)} WETH collected</dd>
                 <dt>Phase</dt>
                 <dd>{phaseLabel(token)}</dd>
-                <dt>Config identity</dt>
-                <dd>Standard profile proposal (DEMO). No registered Config is attached to this sample token.</dd>
-                <dt>Fees</dt>
-                <dd>Trading fee shown in the trade panel is a 0.3% DEMO estimate, not a live quote. No live fee schedule is published for this sample token.</dd>
-                <dt>Allocations</dt>
-                <dd>Sample allocation: sale 800,000,000 · migration reserve 150,000,000 · locked 50,000,000 (of 1,000,000,000 total). See Releases for the vesting locks.</dd>
+                <dt>Config</dt>
+                <dd>Config #{token.configId} on Registry 0x6d043014972b87406C4757a5f2d655A24e0b0aF9</dd>
                 <dt>LP / vesting terms</dt>
                 <dd>
-                  On graduation the curve migrates into an AMM pool. Locked allocations vest on the schedule shown
-                  under Releases. Reaching the WETH target does not by itself complete pool migration — migration is
-                  a separate step.
-                </dd>
-                <dt>Links</dt>
-                <dd>
-                  {socials.length > 0 ? (
-                    socials.map((s, i) => (
-                      <span key={s.label}>
-                        {i > 0 ? " · " : ""}
-                        <a href={s.href} target="_blank" rel="noreferrer">{s.label}</a>
-                      </span>
-                    ))
-                  ) : (
-                    "No public links provided."
-                  )}
+                  On graduation the curve migrates into an AMM pool. Reaching the WETH target does not by itself complete pool migration — migration is a separate step.
                 </dd>
               </dl>
               <div style={{ marginTop: 12 }}>
                 <img src={tokenArtwork(token)} alt={`${token.name} artwork`} width={96} height={96} className="token-art" />
-                <p className="small muted">Artwork shown is the generated DEMO placeholder for this token.</p>
+                <p className="small muted">Artwork is a generated letter tile — the launch metadata carries no image.</p>
               </div>
             </div>
           ) : null}
 
-          {tab === "releases" ? (
+          {tab === "graduation" ? (
             <div>
-              <h2 style={{ marginTop: 0 }}>Releases (vesting locks)</h2>
-              {locks.length === 0 ? (
-                <EmptyState
-                  title="No releases for this token"
-                  body="No vesting locks are recorded for this token in the DEMO data."
-                />
-              ) : (
-                <div className="table-wrap">
-                  <table className="data">
-                    <thead>
-                      <tr><th>Lock</th><th className="num">Total</th><th className="num">Claimable</th><th>Next release</th><th>Status</th></tr>
-                    </thead>
-                    <tbody>
-                      {locks.map((l) => (
-                        <tr key={l.id}>
-                          <td>
-                            <Link href={`/vesting/${token.chainId}/${l.id}`} className="mono small">{shortAddress(l.id)}</Link>
-                          </td>
-                          <td className="num">{formatNumber(l.total, 0)} {token.symbol}</td>
-                          <td className="num">{formatNumber(l.claimable, 0)} {token.symbol}</td>
-                          <td>{l.nextRelease}</td>
-                          <td><span className="badge">{l.status}</span></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              <h2 style={{ marginTop: 0 }}>Graduation</h2>
+              <PhaseProgress token={token} />
+              <p className="small" style={{ marginTop: 10 }}>
+                {token.statusLabel === "Migrated" ? (
+                  <>This token has graduated and migrated to its AMM pool.{" "}
+                    <a href={explorerAddress(token.canonicalPool)} target="_blank" rel="noreferrer">
+                      View pool contract ({shortAddress(token.canonicalPool)})
+                    </a>
+                  </>
+                ) : pct >= 100 ? (
+                  <>Target reached — migration is a separate transaction. Anyone with gas can submit it; it migrates the curve into its AMM pool.</>
+                ) : (
+                  <>On the bonding curve at {pct.toFixed(1)}% of its {formatNumber(token.targetWeth, 2)} WETH target. Reaching the target is separate from completing pool migration.</>
+                )}
+              </p>
+              {token.statusLabel !== "Migrated" && pct >= 100 ? (
+                <div>
+                  <button className="btn btn-primary" onClick={() => void graduate()} disabled={graduating}>
+                    {graduating ? "Planning…" : "Migrate to pool (graduate)"}
+                  </button>
+                  {gradError ? <div className="notice notice-red" style={{ marginTop: 10 }}>{gradError}</div> : null}
+                  {gradTx ? (
+                    <div className="notice notice-green" style={{ marginTop: 10 }}>
+                      Graduation transaction sent: <a className="mono small" href={explorerTx(gradTx)} target="_blank" rel="noreferrer">{shortAddress(gradTx)}</a>
+                    </div>
+                  ) : null}
                 </div>
-              )}
+              ) : null}
+              <p className="small muted" style={{ marginBottom: 0 }}>
+                Curve progress: {formatNumber(token.quoteReserveWeth, 2)} / {formatNumber(token.targetWeth, 2)} WETH. Status: {token.statusLabel}.
+              </p>
             </div>
           ) : null}
         </div>
@@ -365,25 +315,13 @@ function TokenDetailInner({ chainId, tokenAddress }: { chainId: string; tokenAdd
             <h3 style={{ marginTop: 0 }}>Graduation</h3>
             <PhaseProgress token={token} />
             <p className="small" style={{ marginTop: 10 }}>
-              {token.phase === "graduated" ? (
-                <>
-                  This token has graduated and migrated to its AMM pool.{" "}
-                  {token.graduatedPool ? (
-                    <a href={explorerAddress(token.graduatedPool)} target="_blank" rel="noreferrer">
-                      View pool contract ({shortAddress(token.graduatedPool)})
-                    </a>
-                  ) : null}{" "}
-                  <Link href="/liquidity">View pool positions</Link>.
-                </>
+              {token.statusLabel === "Migrated" ? (
+                <>This token has graduated and migrated to its AMM pool. <Link href="/liquidity">View pool positions</Link>.</>
               ) : pct >= 80 ? (
                 <>Ready to migrate soon — the curve is at {pct.toFixed(1)}% of its {formatNumber(token.targetWeth, 2)} WETH target. Reaching the target is separate from completing pool migration; migration is its own step after the target is met.</>
               ) : (
-                <>On the bonding curve at {pct.toFixed(1)}% of its {formatNumber(token.targetWeth, 2)} WETH target ({token.targetLabel}). Reaching the target is separate from completing pool migration.</>
+                <>On the bonding curve at {pct.toFixed(1)}% of its {formatNumber(token.targetWeth, 2)} WETH target. Reaching the target is separate from completing pool migration.</>
               )}
-            </p>
-            <p className="small muted" style={{ marginBottom: 0 }}>
-              Curve progress: {formatNumber(token.quoteReserveWeth, 2)} / {formatNumber(token.targetWeth, 2)} WETH.
-              Status: {token.phase === "graduated" ? "Migrated" : pct >= 80 ? "ReadyToMigrate (near)" : "On curve"}.
             </p>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CHAIN_NAME } from "@/lib/config";
+import { CHAIN_NAME, explorerTx } from "@/lib/config";
 import { DraftSummary } from "./DraftSummary";
 
 export default async function CreateResultPage({
@@ -8,26 +8,30 @@ export default async function CreateResultPage({
   params: Promise<{ chainId: string; hash: string }>;
 }) {
   const { chainId, hash } = await params;
-  const isDemo = hash.startsWith("demo-");
+  const isTxHash = /^0x[0-9a-fA-F]{64}$/.test(hash);
 
   return (
     <div className="container page">
       <h1>Launch result</h1>
       <p className="muted">
-        Chain {chainId} ({CHAIN_NAME}) · Reference <span className="mono">{hash}</span>
+        Chain {chainId} ({CHAIN_NAME}) · Transaction <span className="mono">{hash}</span>
       </p>
 
-      {isDemo ? (
+      {isTxHash ? (
         <>
           <div className="card" style={{ marginBottom: 16 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <h2 style={{ margin: 0 }}>Token created — Verified (DEMO)</h2>
-              <span className="badge badge-green">Verified (DEMO)</span>
-              <span className="badge">DEMO</span>
+              <h2 style={{ margin: 0 }}>Launch transaction sent</h2>
+              <span className="badge badge-green">Submitted</span>
             </div>
             <p className="small muted" style={{ marginTop: 8 }}>
-              This is a DEMO verification only. No transaction was sent and no token was created on chain — the
-              result records the preview you submitted from the Create wizard.
+              The create transaction was sent from your wallet. Confirmation is on-chain — check the receipt on the
+              explorer. Once confirmed, the new token appears in the discovery scan.
+            </p>
+            <p className="small">
+              <a href={explorerTx(hash)} target="_blank" rel="noreferrer" className="mono">
+                View transaction on the GIWA explorer →
+              </a>
             </p>
             <DraftSummary />
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
@@ -39,7 +43,7 @@ export default async function CreateResultPage({
 
           <div className="notice notice-blue">
             <strong>Recovery:</strong> refresh this page to re-check the result — it will not create another token.
-            Your draft stays saved in this browser until you change it.
+            Your draft stays saved in this browser until you change it. Do not submit the same launch twice.
           </div>
         </>
       ) : (
@@ -67,8 +71,8 @@ export default async function CreateResultPage({
           <dd>The launch was submitted but has not been confirmed yet. Wait and refresh — do not submit it again.</dd>
           <dt>Reverted</dt>
           <dd>The launch failed on chain and no token was created. Check the reason, fix the problem, and start a new launch if you want to try again.</dd>
-          <dt>Verified</dt>
-          <dd>The launch was confirmed and the token exists. In DEMO, “Verified (DEMO)” means the preview flow completed — no on-chain token was created.</dd>
+          <dt>Submitted</dt>
+          <dd>The transaction was sent. Confirmation is verified on the explorer, not by this page.</dd>
         </dl>
       </div>
     </div>

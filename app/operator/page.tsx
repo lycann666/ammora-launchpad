@@ -4,9 +4,10 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { APP_MODE, BLOCKED_CONFIG, CHAIN_ID, CHAIN_NAME, STANDARD_TARGET_RAW } from "@/lib/config";
-import { DEMO_LOCKS, DEMO_REVENUE, DEMO_TOKENS, phaseLabel, progressPct } from "@/lib/demo-data";
 import { formatNumber, shortAddress } from "@/lib/amounts";
 import { Metric } from "@/components/ui";
+import { useWallet } from "@/lib/wallet";
+import { livePhase, progressPct, type LiveToken } from "@/lib/live";
 
 /* ------------------------------------------------------------------ */
 /* Types for the API responses                                         */
@@ -63,6 +64,12 @@ interface BrandingSettings {
   accent: string;
   socials: { label: string; url: string }[];
   supportEmail: string;
+}
+
+interface RecordedConfig {
+  configId: number;
+  configHash: string;
+  recordedAt: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -139,8 +146,8 @@ const CAPABILITIES: CapabilityRecord[] = [
   {
     module: "tradingview-advanced-charts", chain: CHAIN_ID, generation: "auto-route",
     status: "setup-required",
-    reason: "Advanced Charts needs owner-authorized official TradingView charting-library assets. The Lightweight Charts preview is shown instead and is labeled as a preview.",
-    supportedOperations: ["lightweight-preview"],
+    reason: "Advanced Charts needs owner-authorized official TradingView charting-library assets. No price-history chart is shown: there is no authorized indexer for GIWA Sepolia price history, so token pages show live curve state instead of invented candles.",
+    supportedOperations: [],
   },
   {
     module: "walletconnect", chain: CHAIN_ID, generation: "auto-route",
@@ -151,7 +158,7 @@ const CAPABILITIES: CapabilityRecord[] = [
   {
     module: "storage-cloudinary", chain: CHAIN_ID, generation: "auto-route",
     status: "setup-required",
-    reason: "Cloudinary is the recommended image service, but no operator account is connected yet. Local storage is the active provider in DEMO.",
+    reason: "Cloudinary is the recommended image service, but no operator account is connected yet. Local storage is the active provider.",
     supportedOperations: [],
   },
 ];
@@ -172,9 +179,9 @@ interface StorageProvider {
 
 const STORAGE_PROVIDERS: StorageProvider[] = [
   {
-    id: "local", name: "Local preview", role: "Default in local DEMO; no external account",
+    id: "local", name: "Local preview", role: "Default; no external account",
     status: "ready",
-    detail: "Project-owned persistent files served by the local application. Local-only assets are labeled and kept across restarts. Localhost URLs cannot become live token metadata.",
+    detail: "Project-owned persistent files served by the local application. Local-only assets are labeled and kept across restarts. Localhost URLs cannot become live token metadata. Local file storage does not persist on serverless hosting.",
     setupUrl: "",
   },
   {
@@ -227,6 +234,8 @@ function statusBadge(status: string): string {
 
 function OperatorContent() {
   const searchParams = useSearchParams();
+  const { state: walletState, connect, sendTransaction } = useWallet();
+  const walletAddress = walletState.status === "connected" ? walletState.address : null;
   const [tab, setTab] = useState<TabId>(() => {
     const fromUrl = searchParams.get("tab");
     return isTabId(fromUrl) ? fromUrl : "overview";
@@ -238,6 +247,9 @@ function OperatorContent() {
   const [policyError, setPolicyError] = useState<string | null>(null);
   const [ops, setOps] = useState<JournalEntry[] | null>(null);
   const [opsError, setOpsError] = useState<string | null>(null);
+  const [tokens, setTokens] = useState<LiveToken[] | null>(null);
+  const [tokensError, setTokensError] = useState<string | null>(null);
+  const [lockCount, setLockCount] = useState<number | null>(null);
 
   // Branding / operator auth
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -262,6 +274,19 @@ function OperatorContent() {
   // Storage test
   const [storageResult, setStorageResult] = useState<Record<string, string>>({});
   const [storageBusy, setStorageBusy] = useState<string | null>(null);
+
+  // Standard Config registration (Configs tab)
+  const [recorded, setRecorded] = useState<RecordedConfig | null>(null);
+  const [partnerRecipient, setPartnerRecipient] = useState("");
+  const [leftoverReceiver, setLeftoverReceiver] = useState("");
+  const [configBusy, setConfigBusy] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [configTx, setConfigTx] = useState<string | null>(null);
+  const [recordId, setRecordId] = useState("");
+  const [recordHash, setRecordHash] = useState("");
+  const [recordBusy, setRecordBusy] = useState(false);
+  const [recordError, setRecordError] = useState<string | null>(null);
+  const [recordOk, setRecordOk] = useState<string | null>(null);
 
   const fetchHealth = useCallback(async () => {
     try {
@@ -297,6 +322,31 @@ function OperatorContent() {
     }
   }, []);
 
+  const fetchTokens = useCallback(async () => {
+    try {
+      const res = await fetch("/api/tokens?window=50000");
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || "Discovery scan failed.");
+      setTokens(json.tokens as LiveToken[]);
+      setTokensError(null);
+      const locksRes = await fetch("/api/locks?window=50000");
+      const locksJson = await locksRes.json();
+      if (locksRes.ok && locksJson.ok) setLockCount((locksJson.locks as unknown[]).length);
+    } catch (err) {
+      setTokensError(err instanceof Error ? err.message : "Could not load launches.");
+    }
+  }, []);
+
+  const fetchRecorded = useCallback(async () => {
+    try {
+      const res = await fetch("/api/operator/config/record");
+      const json = await res.json();
+      setRecorded((json.recorded as RecordedConfig | null) ?? null);
+    } catch {
+      // keep null
+    }
+  }, []);
+
   const checkAuth = useCallback(async () => {
     try {
       const res = await fetch("/api/operator/auth");
@@ -322,9 +372,11 @@ function OperatorContent() {
   useEffect(() => {
     void fetchHealth();
     void fetchPolicy();
+    void fetchTokens();
+    void fetchRecorded();
     void checkAuth();
     void fetchBranding();
-  }, [fetchHealth, fetchPolicy, checkAuth, fetchBranding]);
+  }, [fetchHealth, fetchPolicy, fetchTokens, fetchRecorded, checkAuth, fetchBranding]);
 
   useEffect(() => {
     if (tab === "reconciliation") void fetchOps();
@@ -402,6 +454,54 @@ function OperatorContent() {
     }
   }
 
+  async function buildStandardConfig() {
+    if (!walletAddress) {
+      setConfigError("Connect the operator wallet first.");
+      return;
+    }
+    setConfigBusy(true);
+    setConfigError(null);
+    setConfigTx(null);
+    try {
+      const res = await fetch("/api/operator/config/build", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partnerRecipient, leftoverReceiver }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Could not build the Config transaction.");
+      const hash = await sendTransaction({ to: json.tx.to, data: json.tx.data, value: "0x0" });
+      setConfigTx(hash);
+      void fetchPolicy();
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : "Config registration failed.");
+    } finally {
+      setConfigBusy(false);
+    }
+  }
+
+  async function recordConfig() {
+    setRecordBusy(true);
+    setRecordError(null);
+    setRecordOk(null);
+    try {
+      const res = await fetch("/api/operator/config/record", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ configId: Number(recordId), configHash: recordHash.trim() }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Could not record the Config.");
+      setRecorded(json.recorded as RecordedConfig);
+      setRecordOk(`Config #${json.recorded.configId} recorded as the Standard profile. Create is now available.`);
+      void fetchPolicy();
+    } catch (err) {
+      setRecordError(err instanceof Error ? err.message : "Recording failed.");
+    } finally {
+      setRecordBusy(false);
+    }
+  }
+
   function downloadReport() {
     const report = {
       generatedAt: new Date().toISOString(),
@@ -409,16 +509,16 @@ function OperatorContent() {
       mode: APP_MODE,
       chain: { id: CHAIN_ID, name: CHAIN_NAME },
       counts: {
-        tokens: DEMO_TOKENS.length,
-        launches: DEMO_TOKENS.length,
-        locks: DEMO_LOCKS.length,
-        revenueRows: DEMO_REVENUE.length,
-        graduated: DEMO_TOKENS.filter((t) => t.phase === "graduated").length,
-        nearGraduation: DEMO_TOKENS.filter((t) => t.phase === "near").length,
-        onCurve: DEMO_TOKENS.filter((t) => t.phase === "curve").length,
+        tokens: tokens?.length ?? 0,
+        launches: tokens?.length ?? 0,
+        locks: lockCount,
+        graduated: tokens?.filter((t) => livePhase(t) === "graduated").length ?? 0,
+        nearGraduation: tokens?.filter((t) => livePhase(t) === "near").length ?? 0,
+        onCurve: tokens?.filter((t) => livePhase(t) === "curve").length ?? 0,
       },
       standardTargetRaw: STANDARD_TARGET_RAW.toString(),
       blockedConfig: BLOCKED_CONFIG,
+      recordedConfig: recorded,
       capabilities: CAPABILITIES.map((c) => ({ module: c.module, status: c.status })),
       health: health
         ? { status: health.status, time: health.time, services: health.services }
@@ -453,8 +553,9 @@ function OperatorContent() {
       lines.push("Health: FAILED (could not reach /api/health).");
     }
     lines.push(`Seed: ${health?.services.database.status === "ok" ? "OK" : "check /api/health — seed may not be applied yet"}.`);
-    lines.push("Target: not selected — no deployment target has been chosen.");
-    lines.push(`Mode: ${APP_MODE.toUpperCase()} / local.`);
+    const registeredId = policy?.defaultProfile.registeredConfigId ?? null;
+    lines.push(`Registered Config: ${registeredId === null ? "none — Create is unavailable until the operator registers and records a Standard Config" : `#${registeredId}`}.`);
+    lines.push(`Mode: ${APP_MODE.toUpperCase()} / live.`);
     lines.push("Missing connections: hosting provider not connected; storage provider not connected (local only); WalletConnect project ID not set.");
     lines.push("Dry run complete: no deployment was started and nothing was changed.");
     setDryRun(lines);
@@ -500,17 +601,16 @@ function OperatorContent() {
     }
   }
 
-  const graduated = DEMO_TOKENS.filter((t) => t.phase === "graduated").length;
-  const near = DEMO_TOKENS.filter((t) => t.phase === "near").length;
+  const graduated = tokens?.filter((t) => livePhase(t) === "graduated").length ?? 0;
+  const near = tokens?.filter((t) => livePhase(t) === "near").length ?? 0;
 
   return (
     <div className="container page">
       <h1>Operator</h1>
-      <p className="muted">Operator workspace — configuration, data, reconciliation and deployment.</p>
+      <p className="muted">Operator workspace — configuration, data, reconciliation and deployment. All figures are read live from GIWA Sepolia.</p>
 
       <div className="notice notice-amber">
-        Operator actions need an authenticated operator session. The DEMO preview persona can view
-        this screen but cannot change settings or deploy.
+        Operator actions need an authenticated operator session. Visitors can view this screen but cannot change settings or deploy.
       </div>
 
       <div className="tabs" role="tablist">
@@ -531,11 +631,12 @@ function OperatorContent() {
       {tab === "overview" ? (
         <section>
           <div className="grid grid-4">
-            <div className="card"><Metric label="Tokens" value={String(DEMO_TOKENS.length)} sub="Demo tokens indexed" /></div>
-            <div className="card"><Metric label="Launches" value={String(DEMO_TOKENS.length)} sub={`${graduated} graduated · ${near} near graduation`} /></div>
-            <div className="card"><Metric label="Locks" value={String(DEMO_LOCKS.length)} sub="Demo token locks" /></div>
-            <div className="card"><Metric label="Revenue rows" value={String(DEMO_REVENUE.length)} sub="Demo fee revenue rows" /></div>
+            <div className="card"><Metric label="Tokens" value={tokens === null ? "…" : String(tokens.length)} sub="Live launches found" /></div>
+            <div className="card"><Metric label="Launches" value={tokens === null ? "…" : String(tokens.length)} sub={`${graduated} graduated · ${near} near graduation`} /></div>
+            <div className="card"><Metric label="Locks" value={lockCount === null ? "…" : String(lockCount)} sub="Live TokenLocks found" /></div>
+            <div className="card"><Metric label="Registered Config" value={policy?.defaultProfile.registeredConfigId === null || policy?.defaultProfile.registeredConfigId === undefined ? "None" : `#${policy.defaultProfile.registeredConfigId}`} sub={policy?.defaultProfile.status ?? ""} /></div>
           </div>
+          {tokensError ? <div className="notice notice-red">{tokensError}</div> : null}
           <h2>Health summary</h2>
           {healthError ? (
             <div className="notice notice-red">{healthError}</div>
@@ -568,34 +669,47 @@ function OperatorContent() {
       {tab === "launches" ? (
         <section>
           <h2>Launches</h2>
-          <p className="muted small">Demo launches — sample data, not live chain data.</p>
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Token</th>
-                  <th>Symbol</th>
-                  <th>Phase</th>
-                  <th className="num">Progress</th>
-                  <th className="num">Reserve / target (WETH)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {DEMO_TOKENS.map((t) => (
-                  <tr key={t.address}>
-                    <td>
-                      <Link href={`/launch/${CHAIN_ID}/${t.address}`}>{t.name}</Link>
-                    </td>
-                    <td>{t.symbol}</td>
-                    <td>{phaseLabel(t)}</td>
-                    <td className="num">{progressPct(t).toFixed(1)}%</td>
-                    <td className="num">
-                      {formatNumber(t.quoteReserveWeth, 2)} / {formatNumber(t.targetWeth, 2)}
-                    </td>
+          <p className="muted small">Live launches found by the bounded discovery scan (last 50,000 blocks).</p>
+          {tokensError ? (
+            <div className="notice notice-red">{tokensError}</div>
+          ) : tokens === null ? (
+            <p className="muted">Scanning…</p>
+          ) : tokens.length === 0 ? (
+            <div className="notice">No launches found in the scanned range.</div>
+          ) : (
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Token</th>
+                    <th>Symbol</th>
+                    <th>Phase</th>
+                    <th className="num">Progress</th>
+                    <th className="num">Reserve / target (WETH)</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {tokens.map((t) => (
+                    <tr key={t.address}>
+                      <td>
+                        <Link href={`/launch/${CHAIN_ID}/${t.address}`}>{t.name}</Link>
+                      </td>
+                      <td>{t.symbol}</td>
+                      <td>{livePhase(t)}</td>
+                      <td className="num">{progressPct(t).toFixed(1)}%</td>
+                      <td className="num">
+                        {formatNumber(t.quoteReserveWeth, 2)} / {formatNumber(t.targetWeth, 2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div style={{ marginTop: 12 }}>
+            <button type="button" className="btn btn-sm" onClick={() => void fetchTokens()}>
+              Re-scan
+            </button>
           </div>
         </section>
       ) : null}
@@ -658,6 +772,93 @@ function OperatorContent() {
                 <p className="muted small">
                   Standard target raw value: <span className="mono">{STANDARD_TARGET_RAW.toString()}</span>
                 </p>
+              </div>
+
+              <h2>Register the Standard Config</h2>
+              <div className="card">
+                <p className="muted small">
+                  Step 1 — register a Standard 6.5 WETH Config on the Registry. The sending wallet
+                  becomes the Config owner. Step 2 — record the new Config ID and hash below so
+                  Create can use it. Until a Standard Config is recorded, Create stays unavailable.
+                </p>
+                {recorded ? (
+                  <div className="notice notice-green">
+                    Recorded Standard Config: #{recorded.configId} · hash{" "}
+                    <span className="mono small">{recorded.configHash}</span> · recorded {recorded.recordedAt}
+                  </div>
+                ) : (
+                  <div className="notice notice-amber">No Standard Config is recorded yet — Create is unavailable.</div>
+                )}
+                <label className="field" htmlFor="op-partner">Partner recipient (receives the partner share)</label>
+                <input
+                  id="op-partner"
+                  className="input mono"
+                  value={partnerRecipient}
+                  onChange={(e) => setPartnerRecipient(e.target.value)}
+                  placeholder="0x…"
+                />
+                <label className="field" htmlFor="op-leftover">Leftover receiver</label>
+                <input
+                  id="op-leftover"
+                  className="input mono"
+                  value={leftoverReceiver}
+                  onChange={(e) => setLeftoverReceiver(e.target.value)}
+                  placeholder="0x…"
+                />
+                <p className="field-hint">
+                  Both addresses are supplied by you, the operator — they are never prefilled with
+                  Config #6&apos;s owner. The Config is built from the Standard 6.5 WETH profile
+                  (supply 1,000,000,000 · sale 800,000,000 · migration reserve 150,000,000 · locked
+                  50,000,000 · quote capacity 7 WETH · migration fee 0.1 WETH).
+                </p>
+                {configError ? <div className="notice notice-red">{configError}</div> : null}
+                {configTx ? (
+                  <div className="notice notice-green">
+                    Config registration transaction sent: <span className="mono small">{configTx}</span> — wait for
+                    confirmation, then record the new Config ID below.
+                  </div>
+                ) : null}
+                {!walletAddress ? (
+                  <button type="button" className="btn btn-primary" onClick={() => void connect()}>Connect operator wallet</button>
+                ) : (
+                  <button type="button" className="btn btn-primary" disabled={configBusy} onClick={() => void buildStandardConfig()}>
+                    {configBusy ? "Waiting for wallet…" : "Register Standard Config (wallet review)"}
+                  </button>
+                )}
+              </div>
+
+              <div className="card" style={{ marginTop: 16 }}>
+                <h3 style={{ marginTop: 0 }}>Record a registered Config</h3>
+                <p className="muted small">
+                  After the registration transaction confirms, find the new Config ID from the
+                  ConfigRegisteredV4 event in the transaction receipt and paste it here with its
+                  config hash. The server re-reads the Config live first — a blocked Config, a hash
+                  mismatch, or a non-Standard target is refused.
+                </p>
+                <label className="field" htmlFor="op-record-id">Config ID</label>
+                <input
+                  id="op-record-id"
+                  className="input"
+                  inputMode="numeric"
+                  value={recordId}
+                  onChange={(e) => setRecordId(e.target.value)}
+                  placeholder="e.g. 120"
+                />
+                <label className="field" htmlFor="op-record-hash">Config hash (0x + 64 hex)</label>
+                <input
+                  id="op-record-hash"
+                  className="input mono"
+                  value={recordHash}
+                  onChange={(e) => setRecordHash(e.target.value)}
+                  placeholder="0x…"
+                />
+                {recordError ? <div className="notice notice-red">{recordError}</div> : null}
+                {recordOk ? <div className="notice notice-green">{recordOk}</div> : null}
+                <div style={{ marginTop: 12 }}>
+                  <button type="button" className="btn btn-primary" disabled={recordBusy} onClick={() => void recordConfig()}>
+                    {recordBusy ? "Verifying on-chain…" : "Record Config"}
+                  </button>
+                </div>
               </div>
 
               <h2>Blocked Config #6</h2>
@@ -753,22 +954,21 @@ function OperatorContent() {
                 </table>
               </div>
               <p className="muted small" style={{ marginTop: 12 }}>
-                Last indexed: see the database service detail above. The indexer worker is idle
-                unless a bounded discovery run is in progress.
+                Last indexed: see the database service detail above.
               </p>
             </div>
           )}
           <div className="card" style={{ marginTop: 16 }}>
             <h3 style={{ marginTop: 0 }}>Bounded discovery</h3>
             <p>
-              Discovery is bounded on purpose: the indexer only looks at a fixed, small set of
-              known launches and events instead of crawling the whole chain. That keeps indexing
-              fast and cheap, and it means a token that was never registered with the app will not
-              appear in Discover until the operator adds it.
+              Discovery is bounded on purpose: each scan reads LaunchCreated events from the launch
+              factory over a fixed block window (up to 50,000 blocks) via eth_getLogs, then enriches
+              each launch with a live curve read. That keeps indexing fast and cheap. A launch
+              created before the scanned window is not shown until the window covers it — open it
+              directly by token address instead.
             </p>
             <p className="muted small">
-              No crawler is running continuously. New launches are picked up when they are created
-              through this app or added by the operator.
+              No crawler runs continuously. Scans run on demand when a page that needs them loads.
             </p>
           </div>
         </section>
@@ -838,8 +1038,7 @@ function OperatorContent() {
               <h3 style={{ marginTop: 0 }}>Operator sign-in required</h3>
               <p className="muted">
                 Branding is saved through the operator settings API, which needs an authenticated
-                operator session. The DEMO preview persona can view this screen but cannot save
-                changes.
+                operator session. Visitors can view this screen but cannot save changes.
               </p>
               <form onSubmit={(e) => void handleSignIn(e)}>
                 <label className="field" htmlFor="operator-passphrase">Operator passphrase</label>
@@ -940,18 +1139,19 @@ function OperatorContent() {
         <section>
           <h2>Reports</h2>
           <div className="grid grid-4">
-            <div className="card"><Metric label="Tokens" value={String(DEMO_TOKENS.length)} sub="Demo tokens" /></div>
-            <div className="card"><Metric label="Launches" value={String(DEMO_TOKENS.length)} sub={`${graduated} graduated`} /></div>
-            <div className="card"><Metric label="Locks" value={String(DEMO_LOCKS.length)} sub="Demo locks" /></div>
-            <div className="card"><Metric label="Revenue rows" value={String(DEMO_REVENUE.length)} sub="Demo revenue rows" /></div>
+            <div className="card"><Metric label="Tokens" value={tokens === null ? "…" : String(tokens.length)} sub="Live launches" /></div>
+            <div className="card"><Metric label="Launches" value={tokens === null ? "…" : String(tokens.length)} sub={`${graduated} graduated`} /></div>
+            <div className="card"><Metric label="Locks" value={lockCount === null ? "…" : String(lockCount)} sub="Live TokenLocks" /></div>
+            <div className="card"><Metric label="Registered Config" value={policy?.defaultProfile.registeredConfigId === null || policy?.defaultProfile.registeredConfigId === undefined ? "None" : `#${policy.defaultProfile.registeredConfigId}`} sub="Standard profile" /></div>
           </div>
+          {tokensError ? <div className="notice notice-red">{tokensError}</div> : null}
           <div className="card" style={{ marginTop: 16 }}>
             <h3 style={{ marginTop: 0 }}>Download a JSON report</h3>
             <p className="muted">
-              Downloads the counts above, the Standard target, the blocked Config identity, the
-              capability statuses and the latest health snapshot as a JSON file. The report is
-              generated in your browser from the data on this page — no report is stored on the
-              server.
+              Downloads the live counts above, the Standard target, the blocked Config identity, the
+              recorded Config, the capability statuses and the latest health snapshot as a JSON file.
+              The report is generated in your browser from the data on this page — no report is
+              stored on the server.
             </p>
             <button type="button" className="btn btn-primary" onClick={downloadReport}>
               Download JSON report
@@ -983,8 +1183,8 @@ function OperatorContent() {
                   ? `${health.services.database.status} — ${health.services.database.detail}`
                   : "loading…"}
               </li>
-              <li>Target: not selected — no deployment target has been chosen.</li>
-              <li>Mode: {APP_MODE.toUpperCase()} / local.</li>
+              <li>Registered Config: {policy?.defaultProfile.registeredConfigId === null || policy?.defaultProfile.registeredConfigId === undefined ? "none — Create is unavailable until the operator registers and records a Standard Config" : `#${policy.defaultProfile.registeredConfigId}`}</li>
+              <li>Mode: {APP_MODE.toUpperCase()} / live.</li>
               <li>Missing connections: hosting provider not connected; storage provider not connected (local only); WalletConnect project ID not set.</li>
             </ul>
           </div>
@@ -1017,12 +1217,9 @@ function OperatorContent() {
           </div>
           <div className="card" style={{ marginTop: 16 }}>
             <h3 style={{ marginTop: 0 }}>Deploy</h3>
-            <button type="button" className="btn btn-primary" disabled>
-              Deploy
-            </button>
-            <p className="field-hint" style={{ marginTop: 8 }}>
-              Deploy is unavailable in DEMO preview. Sign in as the operator on a local owner
-              session and select a deployment target first.
+            <p className="muted">
+              This app does not deploy itself. Deployment is done by the owner from the hosting
+              provider (for example Vercel) using the repository — there is no deploy button here.
             </p>
             <p className="muted small">
               Rollback: a deployed release is rolled back by redeploying the previous known-good
@@ -1038,7 +1235,8 @@ function OperatorContent() {
           <h2>Storage providers</h2>
           <p className="muted small">
             Token images and metadata go to the configured storage provider. Local is the active
-            provider in DEMO; the others need an operator account connected first.
+            provider; the others need an operator account connected first. Local file storage does
+            not persist on serverless hosting.
           </p>
           <div className="grid grid-2">
             {STORAGE_PROVIDERS.map((p) => (
@@ -1111,8 +1309,7 @@ function OperatorContent() {
       ) : null}
 
       <p className="muted small" style={{ marginTop: 24 }}>
-        Operator workspace is read-only for the DEMO preview persona. Changes need an authenticated
-        operator session. See <Link href="/help">Help</Link> for how features work.
+        Operator workspace — changes need an authenticated operator session. See <Link href="/help">Help</Link> for how features work.
       </p>
     </div>
   );

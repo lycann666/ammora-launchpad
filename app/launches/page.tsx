@@ -13,7 +13,7 @@ export default async function LaunchesPage({
   return (
     <div className="container page">
       <h1>Explore launches</h1>
-      <p className="muted">Search and filter every launch on GIWA Sepolia. All figures shown are DEMO sample data, not live chain data.</p>
+      <p className="muted">Search and filter launches on GIWA Sepolia, read live from the chain via a bounded scan of the launch factory.</p>
 
       <Suspense fallback={<div className="card">Loading launches…</div>}>
         <DiscoveryFeed initialQ={initialQ} initialPhase={initialPhase} />

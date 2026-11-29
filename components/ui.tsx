@@ -1,9 +1,11 @@
 // Shared small UI: metrics, phase progress, capability/empty states, notices.
+// All values come from live chain reads; nothing here invents a price,
+// holder count or volume.
 
 import Link from "next/link";
-import { formatCompact, formatNumber } from "@/lib/amounts";
-import type { DemoToken } from "@/lib/demo-data";
-import { progressPct, phaseLabel } from "@/lib/demo-data";
+import { formatNumber } from "@/lib/amounts";
+import type { LiveToken } from "@/lib/live";
+import { progressPct, phaseLabel, livePhase } from "@/lib/live";
 
 export function Metric({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -15,28 +17,28 @@ export function Metric({ label, value, sub }: { label: string; value: string; su
   );
 }
 
-export function PhaseBadge({ token }: { token: DemoToken }) {
-  const targetReached = token.phase !== "graduated" && progressPct(token) >= 100;
-  const cls =
-    token.phase === "graduated" ? "badge-green" : token.phase === "near" || targetReached ? "badge-amber" : "badge-violet";
+export function PhaseBadge({ token }: { token: LiveToken }) {
+  const p = livePhase(token);
+  const cls = p === "graduated" ? "badge-green" : p === "near" || p === "target-reached" ? "badge-amber" : "badge-violet";
   return <span className={`badge ${cls}`}>{phaseLabel(token)}</span>;
 }
 
-export function PhaseProgress({ token, showNumbers = true }: { token: DemoToken; showNumbers?: boolean }) {
+export function PhaseProgress({ token, showNumbers = true }: { token: LiveToken; showNumbers?: boolean }) {
   const pct = progressPct(token);
+  const p = livePhase(token);
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
         <span className="muted">Graduation progress</span>
         <span className="strong">{pct.toFixed(1)}%</span>
       </div>
-      <div className={`progress ${token.phase === "graduated" ? "progress-green" : ""}`} style={{ marginTop: 4 }}>
+      <div className={`progress ${p === "graduated" ? "progress-green" : ""}`} style={{ marginTop: 4 }}>
         <div style={{ width: `${pct}%` }} />
       </div>
       {showNumbers ? (
         <div className="small muted" style={{ marginTop: 4 }}>
-          {formatNumber(token.quoteReserveWeth, 2)} / {formatNumber(token.targetWeth, 2)} WETH · {token.targetLabel}
-          {token.phase === "graduated" ? " · Migrated to pool" : token.phase === "near" ? " · Ready soon — migration is a separate step" : pct >= 100 ? " · Target reached — migration is a separate step" : ""}
+          {formatNumber(token.quoteReserveWeth, 2)} / {formatNumber(token.targetWeth, 2)} WETH · Standard target — 6.5 WETH
+          {p === "graduated" ? " · Migrated to pool" : p === "near" ? " · Ready soon — migration is a separate step" : pct >= 100 ? " · Target reached — migration is a separate step" : ""}
         </div>
       ) : null}
     </div>
@@ -89,16 +91,14 @@ export function EmptyState({
   );
 }
 
-export function MarketSummary({ tokens }: { tokens: DemoToken[] }) {
-  const totalVolume = tokens.reduce((s, t) => s + t.volume24hUsd, 0);
-  const largest = [...tokens].sort((a, b) => b.marketCapUsd - a.marketCapUsd)[0];
-  const near = tokens.filter((t) => t.phase === "near").length;
+/** Honest summary of a live discovery scan — counts only, no invented USD figures. */
+export function LiveSummary({ count, graduated, near, headBlock }: { count: number; graduated: number; near: number; headBlock: string }) {
   return (
     <div className="grid grid-4" style={{ margin: "16px 0" }}>
-      <div className="card"><Metric label="Tokens listed" value={String(tokens.length)} sub="Indexed on GIWA Sepolia (demo data)" /></div>
-      <div className="card"><Metric label="24h volume" value={formatCompact(totalVolume)} sub="All listed tokens, last 24 hours" /></div>
-      <div className="card"><Metric label="Largest market cap" value={formatCompact(largest.marketCapUsd)} sub={`${largest.name} (${largest.symbol})`} /></div>
+      <div className="card"><Metric label="Launches found" value={String(count)} sub="In the scanned block range" /></div>
+      <div className="card"><Metric label="Graduated" value={String(graduated)} sub="Migrated to an AMM pool" /></div>
       <div className="card"><Metric label="Near graduation" value={String(near)} sub="At 80% or more of target" /></div>
+      <div className="card"><Metric label="Head block" value={headBlock} sub="GIWA Sepolia, at scan time" /></div>
     </div>
   );
 }

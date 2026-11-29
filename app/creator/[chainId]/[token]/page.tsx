@@ -1,20 +1,14 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { useScenario } from "@/components/ScenarioContext";
-import { APP_MODE, CHAIN_ID, CHAIN_NAME, explorerAddress } from "@/lib/config";
-import {
-  DEMO_LOCKS,
-  DEMO_REVENUE,
-  holdersFor,
-  phaseLabel,
-  tokenByAddress,
-} from "@/lib/demo-data";
-import { formatNumber, shortAddress } from "@/lib/amounts";
+import { useWallet } from "@/lib/wallet";
+import { CHAIN_ID, CHAIN_NAME, explorerAddress, explorerTx } from "@/lib/config";
+import { formatNumber, formatUnits, shortAddress } from "@/lib/amounts";
 import { EmptyState, Metric, PhaseBadge, PhaseProgress } from "@/components/ui";
 import { TokenArt, tokenUrl } from "@/components/tokens";
+import { progressPct, type LiveToken } from "@/lib/live";
 
 const TABS = ["overview", "economics", "graduation", "revenue", "releases"] as const;
 type Tab = (typeof TABS)[number];
@@ -31,58 +25,73 @@ function tabLabel(tab: Tab): string {
           : "Releases";
 }
 
-function graduationState(token: NonNullable<ReturnType<typeof tokenByAddress>>): {
-  label: string;
-  badgeClass: string;
-} {
-  if (token.phase === "graduated") return { label: "Migrated", badgeClass: "badge-green" };
-  if (token.phase === "near") return { label: "ReadyToMigrate", badgeClass: "badge-amber" };
-  return { label: "Active", badgeClass: "badge-violet" };
+interface DiscoveredLock {
+  lock: string;
+  token: string;
+  blockNumber: string;
+  txHash: string;
 }
 
 function LaunchManagerInner() {
   const params = useParams<{ chainId: string; token: string }>();
   const searchParams = useSearchParams();
-  const { scenario, address: scenarioAddress } = useScenario();
+  const { state: walletState, sendTransaction } = useWallet();
   const rawTab = searchParams.get("tab") ?? "overview";
   const tab: Tab = (TABS as readonly string[]).includes(rawTab) ? (rawTab as Tab) : "overview";
 
-  const [review, setReview] = useState<
-    | { kind: "migrate"; tokenSymbol: string }
-    | { kind: "claim"; source: string; launch: string; amount: number; asset: string }
-    | null
-  >(null);
+  const [token, setToken] = useState<LiveToken | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [locks, setLocks] = useState<DiscoveredLock[]>([]);
+  const [claimable, setClaimable] = useState<string | null>(null);
+  const [claimTx, setClaimTx] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [checkingClaim, setCheckingClaim] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [graduating, setGraduating] = useState(false);
+  const [gradTx, setGradTx] = useState<string | null>(null);
+  const [gradError, setGradError] = useState<string | null>(null);
 
   const chainIdNum = Number(params.chainId);
-  const token = tokenByAddress(chainIdNum, params.token);
+  const walletAddress = walletState.status === "connected" ? walletState.address : null;
+  const isCreator = token !== null && walletAddress !== null && token.creator.toLowerCase() === walletAddress.toLowerCase();
 
-  const isCreator =
-    token !== undefined &&
-    scenarioAddress !== null &&
-    token.creator.toLowerCase() === scenarioAddress.toLowerCase();
-  const canMutate = scenario === "creator" && isCreator;
+  useEffect(() => {
+    setLoading(true);
+    fetch(`/api/token/${params.token}`)
+      .then(async (r) => {
+        const json = await r.json();
+        if (!r.ok || !json.ok) throw new Error(json.error || "Launch could not be read.");
+        setToken(json.token as LiveToken);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Launch could not be read."))
+      .finally(() => setLoading(false));
+    fetch("/api/locks?window=50000")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.ok) {
+          setLocks((j.locks as DiscoveredLock[]).filter((l) => l.token.toLowerCase() === String(params.token).toLowerCase()));
+        }
+      })
+      .catch(() => undefined);
+  }, [params.token]);
 
-  const revenueRows = useMemo(() => {
-    if (!token) return [];
-    return DEMO_REVENUE.filter(
-      (r) => r.launch.toLowerCase().includes(token.name.toLowerCase()) || r.launch.includes(token.symbol),
+  if (loading) {
+    return (
+      <div className="container page">
+        <p className="muted">Reading the launch live from GIWA Sepolia…</p>
+      </div>
     );
-  }, [token]);
-  const locks = useMemo(() => {
-    if (!token) return [];
-    return DEMO_LOCKS.filter((l) => l.tokenAddress.toLowerCase() === token.address.toLowerCase());
-  }, [token]);
+  }
 
-  if (!token) {
+  if (!token || error) {
     return (
       <div className="container page">
         <h1>Launch not found</h1>
-        <p className="muted">
-          No token at {params.token} on chain {params.chainId} in the DEMO data.
-        </p>
+        <p className="muted">{error || `No live launch data for ${params.token} on chain ${params.chainId}.`}</p>
         <EmptyState
           title="Unknown launch"
-          body="Check the address and chain — this app only knows GIWA Sepolia (chain 91342) DEMO launches."
+          body="Check the address and chain — this app only knows GIWA Sepolia (chain 91342) launches from the Ammora factory."
           actionLabel="Browse launches"
           actionHref="/launches"
         />
@@ -90,11 +99,71 @@ function LaunchManagerInner() {
     );
   }
 
-  const grad = graduationState(token);
-  const topHolders = holdersFor(token);
-  const creatorShare = topHolders[0]?.sharePct ?? 0;
-  const claimableTotal = revenueRows.reduce((s, r) => s + r.claimable, 0);
-  const claimedTotal = revenueRows.reduce((s, r) => s + r.claimed, 0);
+  const pct = progressPct(token);
+
+  const checkClaim = async () => {
+    if (!walletAddress) {
+      setClaimError("Connect your wallet first — the claimable amount is checked for the connected caller.");
+      return;
+    }
+    setCheckingClaim(true);
+    setClaimError(null);
+    try {
+      const res = await fetch(`/api/curve/${token.curve}/claim-fees`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caller: walletAddress }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Claim check failed.");
+      setClaimable(json.claimableRaw as string);
+      setClaimTx(null);
+      // stash the unsigned claim tx for the Claim button
+      (window as unknown as { __claimTx?: unknown }).__claimTx = json.tx;
+    } catch (e) {
+      setClaimError(e instanceof Error ? e.message : "Claim check failed.");
+    } finally {
+      setCheckingClaim(false);
+    }
+  };
+
+  const claim = async () => {
+    const tx = (window as unknown as { __claimTx?: { to: string; data: string; value: string } }).__claimTx;
+    if (!tx) {
+      setClaimError("Check the claimable amount first.");
+      return;
+    }
+    setClaiming(true);
+    setClaimError(null);
+    try {
+      const hash = await sendTransaction({ to: tx.to, data: tx.data, value: tx.value === "0" ? "0x0" : `0x${BigInt(tx.value).toString(16)}` });
+      setClaimTx(hash);
+    } catch (e) {
+      setClaimError(e instanceof Error ? e.message : "Claim failed.");
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  const graduate = async () => {
+    setGradError(null);
+    if (!walletAddress) {
+      setGradError("Connect your wallet first — graduation is a real transaction signed by your wallet.");
+      return;
+    }
+    setGraduating(true);
+    try {
+      const res = await fetch(`/api/curve/${token.curve}/graduate`, { method: "POST" });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Could not plan graduation.");
+      const hash = await sendTransaction({ to: json.planned.to, data: json.planned.data, value: json.planned.value === "0" ? "0x0" : `0x${BigInt(json.planned.value).toString(16)}` });
+      setGradTx(hash);
+    } catch (e) {
+      setGradError(e instanceof Error ? e.message : "Graduation failed.");
+    } finally {
+      setGraduating(false);
+    }
+  };
 
   return (
     <div className="container page">
@@ -105,21 +174,21 @@ function LaunchManagerInner() {
             {token.name} ({token.symbol})
           </h1>
           <p className="muted" style={{ margin: "4px 0 0" }}>
-            {token.description}
+            {token.description || "No description in the launch metadata."}
           </p>
         </div>
         <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
           <PhaseBadge token={token} />
-          <span className={`badge ${grad.badgeClass}`}>{grad.label}</span>
+          <span className={`badge ${token.statusLabel === "Migrated" ? "badge-green" : token.statusLabel === "Ready to migrate" ? "badge-amber" : "badge-violet"}`}>{token.statusLabel}</span>
         </span>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
         <dl className="kv">
           <dt>Token address</dt>
-          <dd className="mono" style={{ wordBreak: "break-all" }}>
-            {token.address}
-          </dd>
+          <dd className="mono" style={{ wordBreak: "break-all" }}>{token.address}</dd>
+          <dt>Curve address</dt>
+          <dd className="mono" style={{ wordBreak: "break-all" }}>{token.curve}</dd>
           <dt>Chain</dt>
           <dd>
             {CHAIN_NAME} · chain {CHAIN_ID}
@@ -131,32 +200,23 @@ function LaunchManagerInner() {
           </dd>
           <dt>Creator</dt>
           <dd>
-            {token.creatorName} · <span className="mono small">{shortAddress(token.creator)}</span>{" "}
+            <span className="mono small">{shortAddress(token.creator)}</span>{" "}
             <Link href={`/profile/${token.chainId}/${token.creator}`}>View profile</Link>
           </dd>
-          <dt>Phase</dt>
-          <dd>
-            {phaseLabel(token)} · {token.targetLabel}
-          </dd>
+          <dt>Config</dt>
+          <dd>Config #{token.configId}</dd>
         </dl>
       </div>
 
       <div className="notice notice-blue">
-        <div className="strong">You are viewing as the creator preview persona</div>
+        <div className="strong">
+          {isCreator ? "You are the creator of this launch" : walletAddress ? "You are not the creator of this launch" : "Connect your wallet to manage this launch"}
+        </div>
         <p className="small" style={{ margin: "6px 0 0" }}>
-          {canMutate
-            ? "Preview persona: Creator — Mira Chen (fictional). You may review DEMO actions below; in DEMO no transaction is sent."
-            : isCreator
-              ? "This launch belongs to the creator persona, but the current preview persona is not the creator — mutations are disabled."
-              : "This launch was created by a different account. Mutations are disabled for this preview persona."}
+          {isCreator
+            ? "Migration and partner-fee claims below are real transactions signed by your wallet. Nothing is sent until you sign."
+            : "Migration and claims are available to the launch creator (and, for graduation, to anyone with gas). Connect the creator wallet to claim partner fees."}
         </p>
-        {!canMutate ? (
-          <p className="small" style={{ margin: "6px 0 0" }}>
-            Reason: only the launch creator (preview persona “Creator — Mira Chen”) may migrate
-            or claim revenue for this launch. Switch the scenario to Creator to preview those
-            actions.
-          </p>
-        ) : null}
       </div>
 
       <div className="tabs" role="tablist" aria-label="Launch manager sections">
@@ -176,22 +236,10 @@ function LaunchManagerInner() {
       {tab === "overview" ? (
         <div>
           <div className="grid grid-4">
-            <div className="card">
-              <Metric label="Price" value={`$${token.priceUsd.toFixed(4)}`} sub="DEMO sample price" />
-            </div>
-            <div className="card">
-              <Metric label="Market cap" value={`$${formatNumber(token.marketCapUsd, 0)}`} sub="DEMO sample" />
-            </div>
-            <div className="card">
-              <Metric label="Holders" value={token.holders.toLocaleString()} sub="DEMO sample" />
-            </div>
-            <div className="card">
-              <Metric
-                label="24h volume"
-                value={`$${formatNumber(token.volume24hUsd, 0)}`}
-                sub={`${token.change24hPct >= 0 ? "+" : ""}${token.change24hPct.toFixed(1)}% in 24h`}
-              />
-            </div>
+            <div className="card"><Metric label="Quote reserve" value={`${formatNumber(token.quoteReserveWeth, 4)} WETH`} sub="Live curve reserve" /></div>
+            <div className="card"><Metric label="Graduation target" value={`${formatNumber(token.targetWeth, 2)} WETH`} sub="Migration threshold" /></div>
+            <div className="card"><Metric label="Progress" value={`${pct.toFixed(1)}%`} sub={token.statusLabel} /></div>
+            <div className="card"><Metric label="Total supply" value={token.totalSupplyRaw ? formatUnits(BigInt(token.totalSupplyRaw), token.decimals, 0) : "—"} sub={`${token.decimals} decimals`} /></div>
           </div>
           <div className="card" style={{ marginTop: 16 }}>
             <PhaseProgress token={token} />
@@ -201,27 +249,15 @@ function LaunchManagerInner() {
             <Link className="btn" href={tokenUrl(token)}>
               Open launch page
             </Link>
-            {token.website ? (
-              <a className="btn" href={token.website} target="_blank" rel="noreferrer">
-                Website
-              </a>
-            ) : null}
-            {token.x ? (
-              <a className="btn" href={token.x} target="_blank" rel="noreferrer">
-                X
-              </a>
-            ) : null}
-            {token.telegram ? (
-              <a className="btn" href={token.telegram} target="_blank" rel="noreferrer">
-                Telegram
-              </a>
-            ) : null}
-            {!token.website && !token.x && !token.telegram ? (
-              <span className="muted small">No public links published for this launch.</span>
-            ) : null}
+            <a className="btn" href={explorerAddress(token.address)} target="_blank" rel="noreferrer">
+              Token on explorer
+            </a>
+            <a className="btn" href={explorerAddress(token.curve)} target="_blank" rel="noreferrer">
+              Curve on explorer
+            </a>
           </div>
           <p className="small muted" style={{ marginTop: 12 }}>
-            {APP_MODE === "demo" ? "All figures on this page are DEMO sample data, not live chain data." : ""}
+            All figures on this page are live chain data at block {token.blockNumber}.
           </p>
         </div>
       ) : null}
@@ -229,57 +265,16 @@ function LaunchManagerInner() {
       {tab === "economics" ? (
         <div>
           <div className="grid grid-3">
-            <div className="card">
-              <Metric label="Total supply" value={formatNumber(token.supply, 0)} sub={`${token.decimals} decimals`} />
-            </div>
-            <div className="card">
-              <Metric label="Quote reserve" value={`${formatNumber(token.quoteReserveWeth, 2)} WETH`} sub="On the curve" />
-            </div>
-            <div className="card">
-              <Metric label="Graduation target" value={`${formatNumber(token.targetWeth, 2)} WETH`} sub={token.targetLabel} />
-            </div>
+            <div className="card"><Metric label="Total supply" value={token.totalSupplyRaw ? formatUnits(BigInt(token.totalSupplyRaw), token.decimals, 0) : "—"} sub={`${token.decimals} decimals`} /></div>
+            <div className="card"><Metric label="Quote reserve" value={`${formatNumber(token.quoteReserveWeth, 2)} WETH`} sub="On the curve" /></div>
+            <div className="card"><Metric label="Graduation target" value={`${formatNumber(token.targetWeth, 2)} WETH`} sub="Migration quote threshold" /></div>
           </div>
-          <h2>Allocations (DEMO top-holder snapshot)</h2>
-          <p className="small muted">
-            The full allocation schedule is not published for this DEMO launch. The table below is
-            a deterministic top-holder snapshot from the DEMO data — sample figures, not an
-            audited allocation.
-          </p>
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Holder</th>
-                  <th className="num">Balance</th>
-                  <th className="num">Share</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topHolders.map((h, i) => (
-                  <tr key={h.address}>
-                    <td>
-                      <span className="mono small">{shortAddress(h.address)}</span>
-                      {i === 0 ? <span className="badge" style={{ marginLeft: 8 }}>Creator</span> : null}
-                    </td>
-                    <td className="num">{formatNumber(h.balance, 0)}</td>
-                    <td className="num">{h.sharePct.toFixed(1)}%</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <h2>Recipients</h2>
-          <p className="small">
-            Creator: {token.creatorName} (<span className="mono">{shortAddress(token.creator)}</span>) —{" "}
-            {creatorShare.toFixed(1)}% in this DEMO snapshot. Remaining supply is distributed
-            across public curve holders; no other named recipients are recorded for this launch.
-          </p>
-          <div className="notice">
+          <div className="notice" style={{ marginTop: 16 }}>
             <div className="strong">Fee split note</div>
             <p className="small" style={{ margin: "6px 0 0" }}>
-              The creator share is a share of non-protocol fees collected by the launch — it is
-              not a share of trading volume, and it is not a share of the token supply. Fee
-              amounts appear under the Revenue tab; they are never added to market value.
+              The creator share is a share of non-protocol fees collected by the launch — it is not a share of trading
+              volume, and it is not a share of the token supply. Fee amounts appear under the Revenue tab; they are
+              never added to market value.
             </p>
           </div>
         </div>
@@ -290,12 +285,12 @@ function LaunchManagerInner() {
           <div className="card">
             <PhaseProgress token={token} />
             <p style={{ marginTop: 12 }}>
-              <span className={`badge ${grad.badgeClass}`}>{grad.label}</span>{" "}
+              <span className={`badge ${token.statusLabel === "Migrated" ? "badge-green" : token.statusLabel === "Ready to migrate" ? "badge-amber" : "badge-violet"}`}>{token.statusLabel}</span>{" "}
               <span className="small muted">
-                {token.phase === "graduated"
+                {token.statusLabel === "Migrated"
                   ? "This launch has graduated and migrated to its AMM pool."
-                  : token.phase === "near"
-                    ? "This launch is close to its graduation target. Migration is a separate step."
+                  : pct >= 100
+                    ? "Target reached. Migration is a separate step."
                     : "This launch is still on its bonding curve."}
               </span>
             </p>
@@ -303,46 +298,33 @@ function LaunchManagerInner() {
               <dt>Current reserve</dt>
               <dd>{formatNumber(token.quoteReserveWeth, 2)} WETH</dd>
               <dt>Target</dt>
-              <dd>
-                {formatNumber(token.targetWeth, 2)} WETH · {token.targetLabel}
-              </dd>
+              <dd>{formatNumber(token.targetWeth, 2)} WETH</dd>
               <dt>Remaining</dt>
               <dd>{formatNumber(Math.max(0, token.targetWeth - token.quoteReserveWeth), 2)} WETH</dd>
             </dl>
           </div>
 
-          {token.phase === "near" ? (
-            <div style={{ marginTop: 16 }}>
-              <button
-                className="btn btn-primary"
-                disabled={!canMutate}
-                title={
-                  canMutate
-                    ? "Review the migration (DEMO — nothing is sent)"
-                    : "Only the launch creator may migrate this launch"
-                }
-                onClick={() => setReview({ kind: "migrate", tokenSymbol: token.symbol })}
-              >
-                Migrate
-              </button>
-              {!canMutate ? (
-                <p className="small muted" style={{ marginTop: 8 }}>
-                  Disabled: only the launch creator (preview persona “Creator — Mira Chen”) may
-                  migrate this launch.
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {token.phase === "graduated" && token.graduatedPool ? (
+          {token.statusLabel === "Migrated" && token.canonicalPool !== "0x0000000000000000000000000000000000000000" ? (
             <div className="notice notice-green" style={{ marginTop: 16 }}>
               <div className="strong">Graduated — canonical pool</div>
               <p className="small" style={{ margin: "6px 0 0" }}>
-                Pool address (DEMO):{" "}
-                <a href={explorerAddress(token.graduatedPool)} target="_blank" rel="noreferrer">
-                  <span className="mono">{token.graduatedPool}</span>
+                Pool address:{" "}
+                <a href={explorerAddress(token.canonicalPool)} target="_blank" rel="noreferrer">
+                  <span className="mono">{token.canonicalPool}</span>
                 </a>
               </p>
+            </div>
+          ) : pct >= 100 ? (
+            <div style={{ marginTop: 16 }}>
+              <button className="btn btn-primary" onClick={() => void graduate()} disabled={graduating}>
+                {graduating ? "Planning…" : "Migrate to pool (graduate)"}
+              </button>
+              {gradError ? <div className="notice notice-red" style={{ marginTop: 10 }}>{gradError}</div> : null}
+              {gradTx ? (
+                <div className="notice notice-green" style={{ marginTop: 10 }}>
+                  Graduation transaction sent: <a className="mono small" href={explorerTx(gradTx)} target="_blank" rel="noreferrer">{shortAddress(gradTx)}</a>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -350,80 +332,37 @@ function LaunchManagerInner() {
 
       {tab === "revenue" ? (
         <div>
-          <div className="grid grid-2">
-            <div className="card">
-              <Metric label="Claimable (this launch)" value={`${formatNumber(claimableTotal, 2)} WETH`} sub="DEMO sample" />
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>Partner pool-creation fee</h2>
+            <p className="small muted">
+              The claimable amount is read live from the curve for the connected wallet. Only the entitled caller
+              (the Config&apos;s partner recipient) can claim. No amount is shown until the check runs.
+            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button className="btn" onClick={() => void checkClaim()} disabled={checkingClaim || !walletAddress}>
+                {checkingClaim ? "Checking…" : "Check claimable"}
+              </button>
+              <button className="btn btn-primary" onClick={() => void claim()} disabled={claiming || claimable === null || claimable === "0"}>
+                {claiming ? "Waiting for wallet…" : "Claim"}
+              </button>
             </div>
-            <div className="card">
-              <Metric label="Claimed (this launch)" value={`${formatNumber(claimedTotal, 2)} WETH`} sub="DEMO sample" />
-            </div>
+            {claimable !== null ? (
+              <p style={{ marginTop: 12 }}>
+                Claimable: <strong>{formatUnits(BigInt(claimable), 18, 6)} WETH</strong>
+                {claimable === "0" ? " — nothing claimable for this caller right now." : ""}
+              </p>
+            ) : null}
+            {claimError ? <div className="notice notice-red">{claimError}</div> : null}
+            {claimTx ? (
+              <div className="notice notice-green">
+                Claim transaction sent: <a className="mono small" href={explorerTx(claimTx)} target="_blank" rel="noreferrer">{shortAddress(claimTx)}</a>
+              </div>
+            ) : null}
           </div>
-          {revenueRows.length === 0 ? (
-            <div style={{ marginTop: 16 }}>
-              <EmptyState
-                title="No revenue rows"
-                body="No creator revenue rows are recorded for this launch in the DEMO sample data."
-              />
-            </div>
-          ) : (
-            <div className="table-wrap" style={{ marginTop: 16 }}>
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th>Source</th>
-                    <th>Role</th>
-                    <th className="num">Claimable</th>
-                    <th className="num">Claimed</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {revenueRows.map((r) => (
-                    <tr key={`${r.source}-${r.launch}`}>
-                      <td>
-                        <div className="strong">{r.source}</div>
-                        <div className="small muted">{r.launch}</div>
-                      </td>
-                      <td>{r.role}</td>
-                      <td className="num">
-                        {formatNumber(r.claimable, 2)} {r.asset}
-                      </td>
-                      <td className="num">
-                        {formatNumber(r.claimed, 2)} {r.asset}
-                      </td>
-                      <td>
-                        <button
-                          className="btn btn-sm"
-                          disabled={!canMutate || r.claimable <= 0}
-                          title={
-                            !canMutate
-                              ? "Only the launch creator may claim revenue"
-                              : r.claimable <= 0
-                                ? "Nothing claimable for this row"
-                                : "Review the claim (DEMO — nothing is sent)"
-                          }
-                          onClick={() =>
-                            setReview({
-                              kind: "claim",
-                              source: r.source,
-                              launch: r.launch,
-                              amount: r.claimable,
-                              asset: r.asset,
-                            })
-                          }
-                        >
-                          Claim
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
           <p className="small muted" style={{ marginTop: 10 }}>
-            Revenue is fee income for the creator role. It is kept separate from the token&apos;s
-            market value and from holdings.
+            Revenue is fee income for the creator/partner role. It is kept separate from the token&apos;s market value
+            and from holdings. Creator FeeVault claims beyond the partner pool-creation fee need the entitled caller
+            and are checked per launch.
           </p>
         </div>
       ) : null}
@@ -433,35 +372,26 @@ function LaunchManagerInner() {
           {locks.length === 0 ? (
             <EmptyState
               title="No releases for this launch"
-              body="No vesting locks are recorded for this token in the DEMO sample data."
+              body="No TokenLock locks for this token were found in the scanned range (last 50,000 blocks)."
+              actionLabel="Open Releases"
+              actionHref="/vesting"
             />
           ) : (
             <div className="table-wrap">
               <table className="data">
                 <thead>
-                  <tr>
-                    <th>Lock</th>
-                    <th>Recipient</th>
-                    <th className="num">Total</th>
-                    <th className="num">Claimable</th>
-                    <th>Next release</th>
-                    <th>Status</th>
-                    <th></th>
-                  </tr>
+                  <tr><th>Lock</th><th>Created block</th><th>Transaction</th><th></th></tr>
                 </thead>
                 <tbody>
                   {locks.map((l) => (
-                    <tr key={l.id}>
-                      <td className="mono small">{shortAddress(l.id)}</td>
-                      <td className="mono small">{shortAddress(l.recipient)}</td>
-                      <td className="num">{formatNumber(l.total, 0)}</td>
-                      <td className="num">{formatNumber(l.claimable, 0)}</td>
-                      <td>{l.nextRelease}</td>
+                    <tr key={l.lock}>
+                      <td className="mono small">{shortAddress(l.lock)}</td>
+                      <td>{l.blockNumber}</td>
                       <td>
-                        <span className="badge">{l.status}</span>
+                        <a href={explorerTx(l.txHash)} target="_blank" rel="noreferrer" className="mono small">{shortAddress(l.txHash)}</a>
                       </td>
                       <td>
-                        <Link className="btn btn-sm" href={`/vesting/${CHAIN_ID}/${l.id}`}>
+                        <Link className="btn btn-sm" href={`/vesting/${CHAIN_ID}/${l.lock}`}>
                           Open lock
                         </Link>
                       </td>
@@ -471,67 +401,6 @@ function LaunchManagerInner() {
               </table>
             </div>
           )}
-        </div>
-      ) : null}
-
-      {review !== null ? (
-        <div
-          role="dialog"
-          aria-label="DEMO review"
-          style={{
-            position: "fixed",
-            top: 0,
-            right: 0,
-            bottom: 0,
-            width: "min(420px, 92vw)",
-            background: "#fff",
-            borderLeft: "1px solid var(--border)",
-            boxShadow: "-8px 0 24px rgba(0,0,0,0.12)",
-            padding: 20,
-            overflowY: "auto",
-            zIndex: 100,
-          }}
-        >
-          <h2 style={{ marginTop: 0 }}>DEMO review — no transaction sent</h2>
-          {review.kind === "migrate" ? (
-            <div>
-              <p>
-                Migrate <strong>{review.tokenSymbol}</strong> to its AMM pool.
-              </p>
-              <p className="small muted">
-                Migration is a separate transaction from trading on the curve: it moves the
-                curve&apos;s reserves into the canonical pool and is confirmed on chain. In DEMO
-                this review sends nothing — no transaction was created, signed, or broadcast.
-              </p>
-              <dl className="kv">
-                <dt>Current reserve</dt>
-                <dd>{formatNumber(token.quoteReserveWeth, 2)} WETH</dd>
-                <dt>Target</dt>
-                <dd>
-                  {formatNumber(token.targetWeth, 2)} WETH · {token.targetLabel}
-                </dd>
-              </dl>
-            </div>
-          ) : (
-            <div>
-              <p>
-                Claim <strong>{formatNumber(review.amount, 2)} {review.asset}</strong> from{" "}
-                {review.source} ({review.launch}).
-              </p>
-              <p className="small muted">
-                In DEMO this review sends nothing — no transaction was created, signed, or
-                broadcast, and no funds moved.
-              </p>
-            </div>
-          )}
-          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-            <button className="btn btn-primary" disabled title="Disabled in DEMO — nothing is sent">
-              Confirm (DEMO)
-            </button>
-            <button className="btn" onClick={() => setReview(null)}>
-              Close
-            </button>
-          </div>
         </div>
       ) : null}
     </div>

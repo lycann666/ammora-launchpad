@@ -13,7 +13,7 @@ const ARTICLES: Article[] = [
   {
     id: "launch",
     title: "How to launch a token",
-    body: "Open Create, fill in your token name, symbol, description and image, and review the launch summary — supply, quote asset (WETH) and the Standard 6.5 WETH graduation target. Nothing is created until you confirm the review in your wallet. In DEMO mode the launch is a preview and no transaction is sent.",
+    body: "Open Create, fill in your token name, symbol, description and image, and review the launch summary — supply, quote asset (WETH) and the Standard 6.5 WETH graduation target. Nothing is created until you confirm the review in your wallet and the transaction is sent.",
   },
   {
     id: "trade",

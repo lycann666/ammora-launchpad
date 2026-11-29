@@ -28,7 +28,7 @@ export async function GET() {
 // Presentation settings only — never rewrites on-chain economics.
 export async function POST(req: Request) {
   if (!(await isOperatorAuthenticated())) {
-    return NextResponse.json({ ok: false, error: "Sign in as the operator first. DEMO preview roles cannot change settings." }, { status: 403 });
+    return NextResponse.json({ ok: false, error: "Sign in as the operator first. Only the operator can change settings." }, { status: 403 });
   }
   try {
     const body = (await req.json()) as Partial<PublicSettings>;

@@ -40,8 +40,8 @@ export default function GetStartedPage() {
           set up token releases (vesting) for recipients.
         </p>
         <p className="muted">
-          This is a test network app. Tokens here are test tokens, and the app is in DEMO mode: the
-          numbers you see on sample tokens are labeled demo data, not live chain data.
+          This is a test network app. Tokens here are test tokens, and every number shown comes
+          from a live read of GIWA Sepolia.
         </p>
       </div>
 
@@ -58,6 +58,12 @@ export default function GetStartedPage() {
           <dd>ETH</dd>
           <dt>Quote asset</dt>
           <dd>WETH (Wrapped ETH)</dd>
+          <dt>RPC endpoint</dt>
+          <dd className="mono small">https://sepolia-rpc.giwa.io</dd>
+          <dt>Block explorer</dt>
+          <dd>
+            <a href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">sepolia-explorer.giwa.io</a>
+          </dd>
         </dl>
         <p className="muted small">
           Everything on this network is a test. Testnet tokens have no real-world value.
@@ -166,8 +172,11 @@ export default function GetStartedPage() {
       <h2>3. Funding</h2>
       <div className="card">
         <p>
-          You need testnet ETH for gas (and WETH to trade with). No faucet link is configured yet,
-          so this app cannot send you to a faucet.
+          You need testnet ETH for gas (and WETH to trade with). The official GIWA faucet is{" "}
+          <a href="https://faucet.giwa.io" target="_blank" rel="noreferrer">faucet.giwa.io</a> — it
+          gives 0.005 ETH per 24 hours and asks you to complete a small proof-of-work in the
+          browser. It only sends to the address you enter; never paste a seed phrase or private
+          key into it.
         </p>
         {connected ? (
           <div>
@@ -183,9 +192,8 @@ export default function GetStartedPage() {
           <p className="muted small">Connect a wallet above to see and copy your address.</p>
         )}
         <div className="notice notice-amber">
-          Ask the operator to configure a faucet link if you need testnet funds. Until then, use a
-          faucet you already trust — never paste a seed phrase or private key into any faucet or
-          website.
+          The faucet is rate-limited (0.005 ETH per 24 hours) and may take a while to complete its
+          proof-of-work. Never paste a seed phrase or private key into any faucet or website.
         </div>
       </div>
 

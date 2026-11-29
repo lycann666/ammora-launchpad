@@ -21,7 +21,6 @@ const STORED_KEYS: { key: string; label: string }[] = [
   { key: LS_KEYS.watchlist, label: "Watchlist — tokens you follow" },
   { key: LS_KEYS.draft, label: "Drafts — unfinished token creation drafts" },
   { key: LS_KEYS.settings, label: "Settings — the preferences on this page" },
-  { key: LS_KEYS.scenario, label: "Scenario — the demo preview persona" },
 ];
 
 export default function SettingsPage() {
@@ -60,10 +59,10 @@ export default function SettingsPage() {
 
   function handleReset() {
     const ok = window.confirm(
-      "Reset all local data? This clears your watchlist, drafts, settings and scenario from this browser. It does not touch anything on-chain.",
+      "Reset all local data? This clears your watchlist, drafts and settings from this browser. It does not touch anything on-chain.",
     );
     if (!ok) return;
-    for (const k of [LS_KEYS.watchlist, LS_KEYS.draft, LS_KEYS.settings, LS_KEYS.scenario]) {
+    for (const k of [LS_KEYS.watchlist, LS_KEYS.draft, LS_KEYS.settings]) {
       try {
         window.localStorage.removeItem(k);
       } catch {

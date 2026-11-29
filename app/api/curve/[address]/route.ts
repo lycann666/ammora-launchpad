@@ -1,24 +1,15 @@
 import { NextResponse } from "next/server";
 import { readCurveState, readMigrationProgress } from "@/lib/sdk-adapters";
-import { APP_MODE } from "@/lib/config";
 import type { Address } from "viem";
 
 export const dynamic = "force-dynamic";
 
-// Live curve read (GIWA mode only). DEMO mode returns setup-required so
-// sample data is never mistaken for a live read.
+// Live V4 curve read from GIWA Sepolia. Errors are reported, never masked
+// with invented state.
 export async function GET(_req: Request, { params }: { params: Promise<{ address: string }> }) {
   const { address } = await params;
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
     return NextResponse.json({ ok: false, error: "That is not a valid contract address." }, { status: 400 });
-  }
-  if (APP_MODE !== "giwa") {
-    return NextResponse.json({
-      ok: false,
-      mode: "demo",
-      setupRequired: true,
-      reason: "Live curve reads run in GIWA mode with a connected RPC. This preview is in DEMO mode; the token page shows labeled sample data instead.",
-    });
   }
   try {
     const [state, progress] = await Promise.all([

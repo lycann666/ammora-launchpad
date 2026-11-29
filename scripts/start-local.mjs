@@ -68,7 +68,7 @@ function seed() {
   const seedDoc = {
     version: 1,
     seededAt: new Date().toISOString(),
-    note: "Deterministic DEMO fixtures live in lib/demo-data.ts; this file only records that the local store was initialized.",
+    note: "Live mode: no fixtures are seeded. The local store starts empty; all token data is read live from GIWA Sepolia.",
   };
   fs.writeFileSync(SEED_FILE, JSON.stringify(seedDoc, null, 2));
   log("Seed applied (v1).");
@@ -133,7 +133,7 @@ async function main() {
     console.log("");
     console.log(`  Open the app:  http://${HOST}:${port}/`);
     console.log(`  Health:        http://${HOST}:${port}/api/health`);
-    console.log(`  Mode:          ${health.mode} (DEMO sample data)`);
+    console.log(`  Mode:          ${health.mode} (LIVE — GIWA Sepolia)`);
     console.log(`  Data:          ${DATA_DIR}`);
     console.log(`  Stop:          Ctrl+C — drafts and settings are kept`);
     console.log("");

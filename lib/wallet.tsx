@@ -35,6 +35,8 @@ interface WalletCtx {
   connect: (rdns?: string) => Promise<void>;
   disconnect: () => void;
   switchToGiwa: () => Promise<void>;
+  /** Send an unsigned transaction object through the connected wallet (user signs in wallet). */
+  sendTransaction: (tx: { to: string; data?: string; value?: string }) => Promise<string>;
 }
 
 const Ctx = createContext<WalletCtx | null>(null);
@@ -201,6 +203,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setState({ status: "disconnected" });
   }, [detachListeners]);
 
+  const sendTransaction = useCallback(async (tx: { to: string; data?: string; value?: string }) => {
+    const provider = providerRef.current;
+    if (!provider) throw new Error("No wallet connected. Connect your wallet first.");
+    const from = state.status === "connected" ? state.address : undefined;
+    const hash = (await provider.request({
+      method: "eth_sendTransaction",
+      params: [{ from, to: tx.to, data: tx.data, value: tx.value }],
+    })) as string;
+    return hash;
+  }, [state]);
+
   const switchToGiwa = useCallback(async () => {
     const provider = providerRef.current;
     if (!provider) return;
@@ -243,6 +256,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         connect,
         disconnect,
         switchToGiwa,
+        sendTransaction,
       }}
     >
       {children}

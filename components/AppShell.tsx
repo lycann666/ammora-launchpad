@@ -1,14 +1,13 @@
-// Shared application shell: demo banner, preview-scenario bar, header with
-// navigation + global search + wallet, and footer.
+// Shared application shell: live-network banner, header with navigation +
+// global search + wallet, and footer. Live-only: no preview banner, no
+// scenario selector.
 
 "use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { APP_MODE, APP_NAME, CHAIN_NAME } from "@/lib/config";
-import { SCENARIOS, type ScenarioId } from "@/lib/demo-data";
-import { useScenario } from "@/components/ScenarioContext";
+import { APP_NAME, CHAIN_NAME } from "@/lib/config";
 import { useWallet } from "@/lib/wallet";
 import { shortAddress } from "@/lib/amounts";
 
@@ -135,7 +134,6 @@ function WalletButton() {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { scenario, setScenario } = useScenario();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -147,34 +145,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      {APP_MODE === "demo" ? (
-        <div className="demo-banner">
-          <strong>DEMO PREVIEW</strong> — sample data only. Nothing here sends a real transaction or spends real funds.
-        </div>
-      ) : (
-        <div className="demo-banner" style={{ background: "#ede9fe", color: "#4c1d95", borderBottomColor: "#ddd6fe" }}>
-          <strong>GIWA TESTNET</strong> — {CHAIN_NAME} (chain 91342). Test network only — not mainnet, not real money.
-        </div>
-      )}
-
-      {APP_MODE === "demo" ? (
-        <div className="scenario-bar">
-          <div className="container">
-            <label htmlFor="scenario" className="strong">Preview as:</label>
-            <select
-              id="scenario"
-              className="select"
-              value={scenario}
-              onChange={(e) => setScenario(e.target.value as ScenarioId)}
-            >
-              {(Object.keys(SCENARIOS) as ScenarioId[]).map((id) => (
-                <option key={id} value={id}>{SCENARIOS[id].label}</option>
-              ))}
-            </select>
-            <span className="muted">Fictional preview roles for reviewing screens. This is not a wallet login and grants no live authority.</span>
-          </div>
-        </div>
-      ) : null}
+      <div className="live-banner" style={{ background: "#ede9fe", color: "#4c1d95", borderBottomColor: "#ddd6fe" }}>
+        <strong>LIVE · GIWA TESTNET</strong> — {CHAIN_NAME} (chain 91342). Test network only — not mainnet, not real money. All data is read live from the chain.
+      </div>
 
       <header className="header">
         <div className="header-inner">
@@ -196,7 +169,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onChange={(e) => setQuery(e.target.value)}
             />
           </form>
-          <span className="mode-chip">{APP_MODE === "demo" ? "DEMO" : "GIWA Sepolia"}</span>
+          <span className="mode-chip">LIVE · GIWA Sepolia</span>
           <WalletButton />
           <button className="btn btn-sm nav-mobile-btn" onClick={() => setMobileOpen((v) => !v)} aria-expanded={mobileOpen} aria-label="Menu">
             ☰ Menu
@@ -219,7 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/terms">Terms</Link>
             <Link href="/privacy">Privacy</Link>
             <Link href="/operator">Operator</Link>
-            <span style={{ marginLeft: "auto" }}>{APP_NAME} · {CHAIN_NAME} (91342) · SDK 0.3.9 · {APP_MODE === "demo" ? "DEMO sample data" : "Testnet"}</span>
+            <span style={{ marginLeft: "auto" }}>{APP_NAME} · {CHAIN_NAME} (91342) · SDK 0.3.9 · Live testnet data</span>
           </div>
         </div>
       </footer>

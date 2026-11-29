@@ -1,4 +1,6 @@
-// Storage adapters: local (active in DEMO) + provider registry.
+// Storage adapters: local file storage (active) + provider registry.
+// Local files do NOT persist on serverless hosting — connect a provider
+// before publishing live token images/metadata.
 // Cloudinary (recommended), Supabase Storage and Pinata are implemented as
 // setup flows — their adapters stay "not-connected" until the operator
 // connects an account through the authenticated operator setup. No secrets
@@ -22,9 +24,9 @@ export interface StorageProviderState {
 export function providerStates(): StorageProviderState[] {
   return [
     {
-      id: "local", name: "Local preview", role: "Default in local DEMO; no external account",
+      id: "local", name: "Local file storage", role: "Default; no external account",
       status: "ready",
-      detail: "Project-owned persistent files served by the local application. Local-only assets are labeled and kept across restarts. Localhost URLs cannot become live token metadata.",
+      detail: "Project-owned files served by the local application and kept across restarts on this machine. Local files do NOT persist on serverless hosting. Localhost URLs cannot become live token metadata.",
       setupUrl: "",
     },
     {

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { DEMO_ACTIVITY } from "@/lib/demo-data";
 import { CHAIN_ID, CHAIN_NAME, explorerTx } from "@/lib/config";
 import { readStore } from "@/lib/server-store";
+import { getPublicClient } from "@/lib/sdk-adapters";
 
 export const dynamic = "force-dynamic";
 
@@ -19,19 +19,6 @@ interface JournalEntry {
 
 const REAL_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 
-interface ReceiptEvent {
-  name: string;
-  detail: string;
-}
-
-function eventsFor(activity: (typeof DEMO_ACTIVITY)[number]): ReceiptEvent[] {
-  if (activity.type === "trade") return [{ name: "Trade executed (demo)", detail: activity.detail }];
-  if (activity.type === "claim") return [{ name: "Claim settled (demo)", detail: activity.detail }];
-  if (activity.type === "launch") return [{ name: "Launch created (demo)", detail: activity.detail }];
-  if (activity.type === "liquidity") return [{ name: "Liquidity updated (demo)", detail: activity.detail }];
-  return [{ name: "Activity recorded (demo)", detail: activity.detail }];
-}
-
 export default async function TransactionReceiptPage({
   params,
   searchParams,
@@ -43,41 +30,50 @@ export default async function TransactionReceiptPage({
   await searchParams; // present so a recheck link re-renders this page fresh
   const decodedHash = decodeURIComponent(hash);
   const chainOk = Number(chainId) === CHAIN_ID;
-  const isDemoHash = decodedHash.startsWith("0xdemo");
   const isRealLooking = REAL_HASH_RE.test(decodedHash);
+
+  // Live receipt read from GIWA Sepolia — the canonical source of truth.
+  let receipt: Awaited<ReturnType<ReturnType<typeof getPublicClient>["getTransactionReceipt"]>> | null = null;
+  let tx: Awaited<ReturnType<ReturnType<typeof getPublicClient>["getTransaction"]>> | null = null;
+  let rpcError: string | null = null;
+  if (isRealLooking && chainOk) {
+    try {
+      const client = getPublicClient();
+      receipt = await client.getTransactionReceipt({ hash: decodedHash as `0x${string}` });
+      tx = await client.getTransaction({ hash: decodedHash as `0x${string}` });
+    } catch (e) {
+      rpcError = e instanceof Error ? e.message : "RPC read failed.";
+      // A missing receipt usually means the transaction is still pending or
+      // was never submitted — reported below, never invented.
+    }
+  }
 
   // Re-read the operations journal on every render, so "Check again" sees
   // the latest recorded outcome.
   const journal = readStore<JournalEntry[]>("ops-journal", []);
   const journalEntry = journal.find((e) => e.hash && e.hash.toLowerCase() === decodedHash.toLowerCase());
-  const activity = DEMO_ACTIVITY.find((a) => a.hash.toLowerCase() === decodedHash.toLowerCase());
 
-  const known = activity ?? journalEntry;
-  const status = activity
-    ? activity.status === "verified"
-      ? "Verified (DEMO)"
-      : activity.status === "pending"
-        ? "Pending (DEMO)"
-        : `${activity.status} (DEMO)`
-    : journalEntry
-      ? `${journalEntry.status} (recorded in the ops journal)`
-      : null;
+  const status = receipt
+    ? receipt.status === "success"
+      ? "Confirmed"
+      : "Failed (reverted on-chain)"
+    : tx
+      ? "Pending — submitted, not yet confirmed"
+      : journalEntry
+        ? `${journalEntry.status} (recorded in the ops journal)`
+        : null;
 
-  const sender = activity
-    ? "Demo preview — no live on-chain sender is recorded for this sample activity."
-    : journalEntry
-      ? journalEntry.sender
-      : "Unknown";
-
-  const events: ReceiptEvent[] = activity
-    ? eventsFor(activity)
+  const sender = tx ? tx.from : journalEntry ? journalEntry.sender : "Unknown";
+  const events = receipt
+    ? receipt.logs.map((log, i) => ({
+        name: `Log ${i + 1}`,
+        detail: `Topics: ${log.topics.join(", ")} — data: ${log.data.slice(0, 66)}${log.data.length > 66 ? "…" : ""}`,
+      }))
     : journalEntry
       ? [{ name: "Operation recorded", detail: journalEntry.detail || journalEntry.operation }]
       : [];
 
-  const received = activity ? activity.detail : journalEntry ? journalEntry.detail || journalEntry.operation : null;
-
-  if (!known) {
+  if (!receipt && !tx && !journalEntry) {
     return (
       <div className="container page">
         <p className="small muted">
@@ -91,14 +87,15 @@ export default async function TransactionReceiptPage({
         <div className="notice notice-amber">
           <strong>The outcome of this transaction is unknown until it is reconciled.</strong>
           <div className="small" style={{ marginTop: 4 }}>
-            This hash matches no demo activity and no entry in the operations journal. It may not have been submitted yet, it may still be
+            This hash matches no live receipt and no entry in the operations journal. It may not have been submitted yet, it may still be
             confirming, or it may belong to a different record. Do not assume it succeeded — and do not assume it failed.
+            {rpcError ? ` RPC read said: ${rpcError}` : ""}
           </div>
         </div>
         <div className="card">
           <div className="strong">What to do next</div>
           <ul className="small muted">
-            <li>Check again — re-reads the operations journal for a newer recorded outcome.</li>
+            <li>Check again — re-reads the live receipt and the operations journal for a newer recorded outcome.</li>
             <li>Return to Activity and look for the matching operation there.</li>
             <li>Never resend a transaction whose outcome is unknown: a duplicate send can move funds twice.</li>
           </ul>
@@ -129,12 +126,14 @@ export default async function TransactionReceiptPage({
       </p>
       <h1>Transaction receipt</h1>
       <p className="muted">
-        {isDemoHash ? (
-          <span className="badge badge-violet">DEMO receipt — no live explorer hash</span>
-        ) : isRealLooking ? (
-          <span className="badge badge-green">Receipt</span>
+        {receipt ? (
+          <span className={`badge ${receipt.status === "success" ? "badge-green" : "badge-red"}`}>
+            {receipt.status === "success" ? "Confirmed on-chain" : "Reverted on-chain"}
+          </span>
+        ) : tx ? (
+          <span className="badge badge-amber">Pending</span>
         ) : (
-          <span className="badge badge-amber">Unrecognized hash format</span>
+          <span className="badge">Journal record only</span>
         )}
       </p>
 
@@ -148,31 +147,27 @@ export default async function TransactionReceiptPage({
             {!chainOk ? ` — note: this URL asked for chain ${chainId}, which is not this profile's chain.` : ""}
           </dd>
           <dt>Sender</dt>
-          <dd>{sender}</dd>
+          <dd className="mono">{sender}</dd>
           <dt>Status</dt>
           <dd>{status}</dd>
         </dl>
       </div>
-
-      <h2>Approval / action steps</h2>
-      <div className="steps">
-        <div className="step done">1 · Reviewed</div>
-        <div className="step done">2 · Recorded</div>
-        <div className={`step ${status?.startsWith("Verified") ? "done" : "current"}`}>3 · {status?.startsWith("Verified") ? "Verified" : "Awaiting verification"}</div>
-      </div>
-      <p className="small muted">
-        Demo receipts record a review, not an on-chain submission — there is no wallet approval step for a demo entry.
-      </p>
 
       <h2>Canonical receipt</h2>
       <div className="card">
         <dl className="kv">
           <dt>Status</dt>
           <dd>{status}</dd>
-          <dt>Confirmations</dt>
-          <dd>Not tracked for demo receipts — confirmations apply to live chain submissions only.</dd>
           <dt>Block</dt>
-          <dd>Not recorded (demo receipt).</dd>
+          <dd>{receipt ? String(receipt.blockNumber) : tx ? "Not yet included in a block" : "Not recorded"}</dd>
+          <dt>Confirmations</dt>
+          <dd>{receipt ? "Included — see the explorer for the current confirmation count" : "Not confirmed yet"}</dd>
+          <dt>Gas used</dt>
+          <dd>{receipt ? String(receipt.gasUsed) : "—"}</dd>
+          <dt>To</dt>
+          <dd className="mono small">{tx ? tx.to ?? "—" : "—"}</dd>
+          <dt>Value</dt>
+          <dd>{tx ? `${tx.value.toString()} wei` : "—"}</dd>
           <dt>Hash</dt>
           <dd className="mono small">{decodedHash}</dd>
         </dl>
@@ -194,7 +189,7 @@ export default async function TransactionReceiptPage({
               {events.map((e, i) => (
                 <tr key={i}>
                   <td>{e.name}</td>
-                  <td>{e.detail}</td>
+                  <td className="mono small">{e.detail}</td>
                 </tr>
               ))}
             </tbody>
@@ -202,9 +197,12 @@ export default async function TransactionReceiptPage({
         </div>
       )}
 
-      <h2>Actual received quantities</h2>
-      <p>{received ?? "No received quantities are recorded for this receipt."}</p>
-      <p className="small muted">Quantities above come from the recorded demo activity, not a live chain read.</p>
+      {journalEntry ? (
+        <>
+          <h2>Operations journal</h2>
+          <p className="small muted">{journalEntry.detail || journalEntry.operation}</p>
+        </>
+      ) : null}
 
       {isRealLooking ? (
         <p>
@@ -212,11 +210,7 @@ export default async function TransactionReceiptPage({
             View on {CHAIN_NAME} explorer
           </a>
         </p>
-      ) : (
-        <div className="notice notice-blue">
-          DEMO receipt — no live explorer hash. This hash is a demo sample identifier (starting 0xdemo), so there is no explorer link.
-        </div>
-      )}
+      ) : null}
 
       <p style={{ marginTop: 16 }}>
         <Link href="/activity">Return to Activity</Link>

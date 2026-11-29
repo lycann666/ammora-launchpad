@@ -2,8 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { DEMO_ACTIVITY } from "@/lib/demo-data";
 import { explorerTx } from "@/lib/config";
+import { useWallet } from "@/lib/wallet";
 import { EmptyState } from "@/components/ui";
 
 type ActivityType = "trade" | "launch" | "claim" | "liquidity" | "other";
@@ -18,7 +18,7 @@ interface UnifiedRow {
   detail: string;
   token?: string;
   hash: string | null;
-  source: "indexed" | "journal";
+  source: "chain" | "journal";
   operation: string;
   sender?: string;
 }
@@ -33,6 +33,14 @@ interface JournalEntryShape {
   detail: string;
   createdAt: string;
   updatedAt: string;
+}
+
+interface ChainRow {
+  kind: string;
+  blockNumber: string;
+  txHash: string;
+  token?: string;
+  detail: string;
 }
 
 const REAL_HASH = /^0x[0-9a-fA-F]{64}$/;
@@ -72,16 +80,20 @@ function formatTime(iso: string): string {
 }
 
 function ActivityInner() {
+  const { state: walletState, connect } = useWallet();
+  const walletAddress = walletState.status === "connected" ? walletState.address : null;
   const [typeFilter, setTypeFilter] = useState<"all" | ActivityType>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | ActivityStatus>("all");
   const [journal, setJournal] = useState<JournalEntryShape[]>([]);
+  const [chainRows, setChainRows] = useState<ChainRow[]>([]);
+  const [scanNote, setScanNote] = useState("");
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [selected, setSelected] = useState<UnifiedRow | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
 
-  const fetchOps = useCallback(async () => {
+  const fetchAll = useCallback(async () => {
     setRefreshing(true);
     setFetchError(null);
     try {
@@ -89,38 +101,43 @@ function ActivityInner() {
       if (!res.ok) throw new Error(`Journal request failed (${res.status})`);
       const data = (await res.json()) as { entries?: JournalEntryShape[] };
       setJournal(Array.isArray(data.entries) ? data.entries : []);
+      if (walletAddress) {
+        const chainRes = await fetch(`/api/activity?address=${walletAddress}&window=10000`);
+        const chainJson = await chainRes.json();
+        if (chainJson.ok) {
+          setChainRows(chainJson.rows as ChainRow[]);
+          setScanNote(`Chain scan: blocks ${chainJson.fromBlock}–${chainJson.toBlock}. No activity in the scanned range means exactly that — older activity outside the range is not shown.`);
+        } else {
+          setFetchError(chainJson.error || "Chain activity scan failed.");
+        }
+      } else {
+        setChainRows([]);
+      }
       setRefreshedAt(new Date().toISOString());
     } catch (err) {
-      setFetchError(err instanceof Error ? err.message : "Could not load the local journal.");
+      setFetchError(err instanceof Error ? err.message : "Could not load activity.");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [walletAddress]);
 
   useEffect(() => {
-    void fetchOps();
-  }, [fetchOps]);
+    void fetchAll();
+  }, [fetchAll]);
 
   const rows: UnifiedRow[] = useMemo(() => {
-    const indexed: UnifiedRow[] = DEMO_ACTIVITY.map((a) => ({
-      id: a.id,
-      type: (["trade", "launch", "claim", "liquidity"] as readonly string[]).includes(a.type)
-        ? (a.type as ActivityType)
-        : "other",
-      status:
-        a.status === "verified"
-          ? "verified"
-          : a.status === "pending"
-            ? "pending"
-            : "other",
-      statusRaw: a.status,
-      time: a.time,
+    const fromChain: UnifiedRow[] = chainRows.map((a) => ({
+      id: `${a.txHash}-${a.blockNumber}`,
+      type: a.kind === "launch-created" ? "launch" : a.kind === "transfer" ? "trade" : "other",
+      status: "verified",
+      statusRaw: "verified",
+      time: `Block ${a.blockNumber}`,
       detail: a.detail,
       token: a.token,
-      hash: a.hash,
-      source: "indexed",
-      operation: a.type,
+      hash: a.txHash,
+      source: "chain",
+      operation: a.kind,
     }));
     const fromJournal: UnifiedRow[] = journal.map((j) => ({
       id: j.id,
@@ -134,8 +151,8 @@ function ActivityInner() {
       operation: j.operation,
       sender: j.sender,
     }));
-    return [...indexed, ...fromJournal].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
-  }, [journal]);
+    return [...fromChain, ...fromJournal].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
+  }, [chainRows, journal]);
 
   const filtered = rows.filter(
     (r) =>
@@ -166,9 +183,19 @@ function ActivityInner() {
     <div className="container page">
       <h1>Activity</h1>
       <p className="muted">
-        Indexed history plus your local operation journal (DEMO). Local journal entries are
-        labelled “Journal”; indexed history is labelled “Indexed”.
+        Live chain events for your connected wallet (bounded scan) plus your local operation journal.
+        Chain rows are labelled “Chain”; journal entries are labelled “Journal”.
       </p>
+
+      {!walletAddress ? (
+        <div className="notice notice-blue">
+          <div className="strong">Connect your wallet to see its chain activity</div>
+          <p className="small" style={{ margin: "6px 0 10px" }}>
+            The journal below still shows operations submitted through this app. Chain events need a wallet address.
+          </p>
+          <button className="btn btn-primary" onClick={() => void connect()}>Connect wallet</button>
+        </div>
+      ) : null}
 
       <div
         style={{
@@ -216,24 +243,21 @@ function ActivityInner() {
             <option value="other">Other</option>
           </select>
         </div>
-        <button className="btn" onClick={() => void fetchOps()} disabled={refreshing}>
+        <button className="btn" onClick={() => void fetchAll()} disabled={refreshing}>
           {refreshing ? "Refreshing…" : "Refresh status"}
         </button>
         <button className="btn" onClick={exportJson}>
           Export JSON
         </button>
         {refreshedAt ? (
-          <span className="small muted">Journal refreshed {formatTime(refreshedAt)} UTC</span>
+          <span className="small muted">Refreshed {formatTime(refreshedAt)} UTC</span>
         ) : null}
       </div>
 
       {fetchError ? (
         <div className="notice notice-amber">
-          <div className="strong">Local journal could not be loaded</div>
-          <p className="small" style={{ margin: "6px 0 0" }}>
-            {fetchError} Indexed history below is still shown; journal entries are missing until
-            the refresh succeeds.
-          </p>
+          <div className="strong">Activity could not be fully loaded</div>
+          <p className="small" style={{ margin: "6px 0 0" }}>{fetchError}</p>
         </div>
       ) : null}
 
@@ -242,7 +266,7 @@ function ActivityInner() {
       ) : filtered.length === 0 ? (
         <EmptyState
           title="No activity matches"
-          body="Try a different type or status filter — or clear both filters to see the full timeline."
+          body={walletAddress ? "No chain events for this wallet in the scanned range and no matching journal entries. Try a different filter." : "No journal entries match. Connect your wallet to see its chain activity."}
           actionLabel="Browse launches"
           actionHref="/launches"
         />
@@ -266,8 +290,8 @@ function ActivityInner() {
                   <td>{r.type}</td>
                   <td style={{ whiteSpace: "normal", minWidth: 260 }}>{r.detail}</td>
                   <td>
-                    <span className={`badge ${r.source === "journal" ? "badge-violet" : ""}`}>
-                      {r.source === "journal" ? "Journal" : "Indexed"}
+                    <span className={`badge ${r.source === "journal" ? "badge-violet" : "badge-green"}`}>
+                      {r.source === "journal" ? "Journal" : "Chain"}
                     </span>
                   </td>
                   <td>
@@ -287,7 +311,7 @@ function ActivityInner() {
 
       <p className="small muted" style={{ marginTop: 10 }}>
         Showing {filtered.length} of {rows.length} entries · {journal.length} from the local
-        journal, {DEMO_ACTIVITY.length} from indexed history (DEMO sample data).
+        journal, {chainRows.length} from the live chain scan. {scanNote}
       </p>
 
       {selected ? (
@@ -330,7 +354,7 @@ function ActivityInner() {
             {selected.token ? (
               <>
                 <dt>Token</dt>
-                <dd>{selected.token}</dd>
+                <dd className="mono small">{selected.token}</dd>
               </>
             ) : null}
             {selected.sender ? (
@@ -340,7 +364,7 @@ function ActivityInner() {
               </>
             ) : null}
             <dt>Source</dt>
-            <dd>{selected.source === "journal" ? "Local journal" : "Indexed history"}</dd>
+            <dd>{selected.source === "journal" ? "Local journal" : "Live chain scan"}</dd>
             <dt>Hash</dt>
             <dd>
               {selected.hash === null ? (
@@ -355,26 +379,12 @@ function ActivityInner() {
                   {selected.hash}
                 </a>
               ) : (
-                <span>
-                  <span className="badge">DEMO</span>{" "}
-                  <span className="mono small muted">{selected.hash}</span>
-                  <div className="small muted" style={{ marginTop: 4 }}>
-                    Demo identifier — not a real transaction hash, so there is no explorer link.
-                  </div>
-                </span>
+                <span className="mono small muted">{selected.hash}</span>
               )}
             </dd>
           </dl>
           <div style={{ marginTop: 16, display: "flex", gap: 8 }}>
-            <button
-              className="btn"
-              disabled={refreshing}
-              onClick={() => {
-                void fetchOps().then(() => {
-                  // Keep the drawer open; its status text is from the last fetch.
-                });
-              }}
-            >
+            <button className="btn" disabled={refreshing} onClick={() => void fetchAll()}>
               {refreshing ? "Refreshing…" : "Refresh status"}
             </button>
             <Link className="btn" href="/portfolio?tab=activity">
@@ -382,8 +392,7 @@ function ActivityInner() {
             </Link>
           </div>
           <p className="small muted" style={{ marginTop: 12 }}>
-            Refresh re-fetches the local journal from /api/ops. Indexed history is DEMO sample
-            data and does not change on refresh.
+            Refresh re-fetches the local journal and the live chain scan.
           </p>
         </div>
       ) : null}

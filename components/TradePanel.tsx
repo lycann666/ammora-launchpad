@@ -1,87 +1,196 @@
-// Trade panel: Buy/Sell with amount, presets, quote preview, review dialog
-// and receipt/recovery states. DEMO mode exercises the review flow but never
-// broadcasts; GIWA mode requires a connected wallet and a fresh quote.
+// Trade panel: live buy/sell on a V4 curve.
+// Flow: live quote from the curve contract → unsigned swap plan from
+// /api/trade/plan (shows amounts, minimum output, fee and any approval) →
+// wallet review + signature → real transaction hash. Nothing is sent until
+// the user signs in their wallet. No invented prices, no simulated trades.
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import type { DemoToken } from "@/lib/demo-data";
-import { APP_MODE, CHAIN_NAME } from "@/lib/config";
+import { encodeFunctionData } from "viem";
+import type { LiveToken } from "@/lib/live";
+import { CHAIN_NAME, explorerTx } from "@/lib/config";
 import { useWallet } from "@/lib/wallet";
-import { formatNumber } from "@/lib/amounts";
+import { formatNumber, formatUnits, parseUnits } from "@/lib/amounts";
 
-export function TradePanel({ token }: { token: DemoToken }) {
-  const { state } = useWallet();
+const ERC20_APPROVE_ABI = [
+  { name: "approve", type: "function", stateMutability: "nonpayable", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }] },
+] as const;
+
+interface Planned {
+  to: string;
+  data: string;
+  value: string;
+  minimumAmountOut: string;
+  quote: { amountIn: string; amountOut: string; fee: string; baseForQuote: boolean; blockNumber: string };
+  approval: { token: string; spender: string; amount: string } | null;
+}
+
+async function waitForReceipt(hash: string, tries = 40): Promise<boolean> {
+  const provider = (window as unknown as { ethereum?: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum;
+  if (!provider) return false;
+  for (let i = 0; i < tries; i++) {
+    const receipt = (await provider.request({ method: "eth_getTransactionReceipt", params: [hash] })) as { status?: string } | null;
+    if (receipt) return receipt.status === "0x1";
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  return false;
+}
+
+export function TradePanel({ token }: { token: LiveToken }) {
+  const { state, sendTransaction, switchToGiwa } = useWallet();
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("");
   const [slippage, setSlippage] = useState("1");
+  const [quote, setQuote] = useState<Planned["quote"] | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [demoDone, setDemoDone] = useState(false);
+  const [planned, setPlanned] = useState<Planned | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [txHash, setTxHash] = useState<string | null>(null);
+  const [txConfirmed, setTxConfirmed] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const amountNum = Number(amount);
-  const validAmount = Number.isFinite(amountNum) && amountNum > 0;
-  // DEMO quote: simple price-based estimate, labeled as a demo estimate.
-  const quote = useMemo(() => {
-    if (!validAmount) return null;
-    if (side === "buy") {
-      const wethOut = amountNum / 2600; // demo reference rate, labeled below
-      return { pay: `${formatNumber(amountNum, 2)} WETH (demo estimate)`, receive: `~${formatNumber(amountNum / token.priceUsd, 0)} ${token.symbol}`, fee: "0.3% demo fee (not a live quote)" };
-    }
-    return { pay: `${formatNumber(amountNum, 0)} ${token.symbol}`, receive: `~${formatNumber((amountNum * token.priceUsd) / 2600, 4)} WETH (demo estimate)`, fee: "0.3% demo fee (not a live quote)" };
-  }, [amountNum, validAmount, side, token]);
+  const [balance, setBalance] = useState<{ ethRaw: string; tokenRaw?: string } | null>(null);
 
   const connected = state.status === "connected";
+  const address = connected ? state.address : null;
   const wrongNetwork = connected && state.chainId !== 91342;
+  const inDecimals = side === "buy" ? 18 : token.decimals;
+  const outDecimals = side === "buy" ? token.decimals : 18;
+  const inSymbol = side === "buy" ? "WETH" : token.symbol;
+  const outSymbol = side === "buy" ? token.symbol : "WETH";
 
-  const primaryLabel = !connected
-    ? "Connect wallet to trade"
-    : wrongNetwork
-      ? `Switch to ${CHAIN_NAME}`
-      : token.phase === "graduated"
-        ? "Review trade"
-        : "Review trade";
+  let amountRaw: bigint | null = null;
+  try {
+    if (amount.trim()) amountRaw = parseUnits(amount, inDecimals);
+  } catch {
+    amountRaw = null;
+  }
+  const validAmount = amountRaw !== null && amountRaw > 0n;
 
-  const openReview = () => {
+  useEffect(() => {
+    if (!address) {
+      setBalance(null);
+      return;
+    }
+    fetch(`/api/balance?address=${address}&token=${token.address}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.ok) setBalance({ ethRaw: j.ethRaw, tokenRaw: j.tokenRaw });
+      })
+      .catch(() => undefined);
+  }, [address, token.address]);
+
+  const fetchQuote = useCallback(async () => {
+    if (!validAmount || !amountRaw) {
+      setQuote(null);
+      return;
+    }
+    setQuoteLoading(true);
+    setQuoteError(null);
+    try {
+      const res = await fetch(`/api/curve/${token.curve}/quote?amountIn=${amountRaw.toString()}&baseForQuote=${side === "sell"}`);
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Quote failed.");
+      setQuote(json.quote as Planned["quote"]);
+    } catch (e) {
+      setQuote(null);
+      setQuoteError(e instanceof Error ? e.message : "Quote failed.");
+    } finally {
+      setQuoteLoading(false);
+    }
+  }, [validAmount, amountRaw, token.curve, side]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void fetchQuote(), 400);
+    return () => clearTimeout(t);
+  }, [fetchQuote]);
+
+  const openReview = async () => {
     setError(null);
-    if (!validAmount) {
-      setError("Enter an amount greater than zero.");
-      return;
-    }
-    if (APP_MODE === "demo") {
-      setReviewOpen(true);
-      return;
-    }
-    if (!connected) {
-      setError("Connect your wallet first. The trade panel will keep your amount and side.");
+    setPlanError(null);
+    setPlanned(null);
+    if (!validAmount || !amountRaw || !address) {
+      setError(!address ? "Connect your wallet first. The trade panel will keep your amount and side." : "Enter an amount greater than zero.");
       return;
     }
     if (wrongNetwork) {
       setError(`You are on chain ${state.chainId}. Switch to ${CHAIN_NAME} (91342) to trade.`);
       return;
     }
-    setReviewOpen(true);
-  };
-
-  const confirmDemo = async () => {
-    // DEMO: record a labeled simulation in the local journal — no hash, no broadcast.
+    setSending(true);
     try {
-      await fetch("/api/ops", {
+      const res = await fetch("/api/trade/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          operation: `demo-${side}`,
-          chainId: 91342,
-          sender: "demo-preview",
-          status: "verified",
-          detail: `DEMO ${side} ${amount} on ${token.symbol} — preview only, no transaction was sent.`,
+          curve: token.curve,
+          amountIn: amountRaw.toString(),
+          baseForQuote: side === "sell",
+          slippageBps: Math.round(Number(slippage) * 100),
+          recipient: address,
         }),
       });
-    } catch { /* journal is best-effort in demo */ }
-    setReviewOpen(false);
-    setDemoDone(true);
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Could not plan the swap.");
+      setPlanned(json.planned as Planned);
+      setReviewOpen(true);
+    } catch (e) {
+      setPlanError(e instanceof Error ? e.message : "Could not plan the swap.");
+    } finally {
+      setSending(false);
+    }
   };
+
+  const confirmTrade = async () => {
+    if (!planned || !address) return;
+    setSending(true);
+    setError(null);
+    try {
+      if (planned.approval) {
+        const approveData = encodeFunctionData({
+          abi: ERC20_APPROVE_ABI,
+          functionName: "approve",
+          args: [planned.approval.spender as `0x${string}`, BigInt(planned.approval.amount)],
+        });
+        const approveHash = await sendTransaction({ to: planned.approval.token, data: approveData, value: "0x0" });
+        const ok = await waitForReceipt(approveHash);
+        if (!ok) throw new Error(`Approval transaction ${approveHash} did not confirm. The swap was not sent.`);
+      }
+      const hash = await sendTransaction({ to: planned.to, data: planned.data, value: planned.value === "0" ? "0x0" : `0x${BigInt(planned.value).toString(16)}` });
+      setTxHash(hash);
+      setReviewOpen(false);
+      setTxConfirmed(null);
+      void waitForReceipt(hash).then((ok) => setTxConfirmed(ok));
+      try {
+        await fetch("/api/ops", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            operation: side,
+            chainId: 91342,
+            sender: address,
+            status: "submitted",
+            detail: `${side === "buy" ? "Bought" : "Sold"} on ${token.symbol} (${token.address}) — tx ${hash}`,
+          }),
+        });
+      } catch { /* journal is best-effort */ }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The transaction failed.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const balanceText =
+    side === "buy"
+      ? balance ? `Balance: ${formatUnits(BigInt(balance.ethRaw), 18, 4)} ETH · WETH balance is read at trade time` : "Balance: — (connect wallet to see yours)"
+      : balance?.tokenRaw !== undefined
+        ? `Balance: ${formatUnits(BigInt(balance.tokenRaw), token.decimals, 2)} ${token.symbol}`
+        : "Balance: — (connect wallet to see yours)";
 
   return (
     <div className="card">
@@ -90,11 +199,16 @@ export function TradePanel({ token }: { token: DemoToken }) {
         <button role="tab" aria-selected={side === "sell"} className={side === "sell" ? "active" : ""} onClick={() => setSide("sell")}>Sell</button>
       </div>
 
-      {demoDone ? (
+      {txHash ? (
         <div className="notice notice-green">
-          <div className="strong">Demo review complete — no transaction was sent</div>
-          <div className="small">This preview exercised the review flow only. In GIWA mode the same review would ask your wallet to sign, and the receipt would appear in Activity with a real hash.</div>
-          <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setDemoDone(false)}>Start another demo trade</button>
+          <div className="strong">Transaction sent — {txConfirmed === true ? "confirmed" : txConfirmed === false ? "failed or not confirmed yet" : "waiting for confirmation"}</div>
+          <div className="small mono" style={{ wordBreak: "break-all" }}>
+            <a href={explorerTx(txHash)} target="_blank" rel="noreferrer">{txHash}</a>
+          </div>
+          <div className="small" style={{ marginTop: 6 }}>
+            The receipt appears in <Link href="/activity">Activity</Link> once the scan range covers it.
+          </div>
+          <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => { setTxHash(null); setTxConfirmed(null); setAmount(""); setQuote(null); }}>Start another trade</button>
         </div>
       ) : (
         <>
@@ -112,15 +226,8 @@ export function TradePanel({ token }: { token: DemoToken }) {
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
           />
-          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-            {["25%", "50%", "75%", "MAX"].map((p) => (
-              <button key={p} className="btn btn-sm" onClick={() => setAmount(p === "MAX" ? "100" : String(Number(p.replace("%", ""))))}>
-                {p}
-              </button>
-            ))}
-            <span className="small muted" style={{ alignSelf: "center", marginLeft: 6 }}>
-              {side === "buy" ? "Balance: — (connect wallet to see yours)" : `Balance: — (demo)`}
-            </span>
+          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+            <span className="small muted" style={{ alignSelf: "center" }}>{balanceText}</span>
           </div>
 
           <label className="field" htmlFor="trade-slippage">Slippage tolerance (%)</label>
@@ -131,65 +238,76 @@ export function TradePanel({ token }: { token: DemoToken }) {
             <option value="5">5%</option>
           </select>
 
-          {quote ? (
+          {quoteLoading ? (
+            <p className="small muted" style={{ marginTop: 14 }}>Getting a live quote from the curve…</p>
+          ) : quote ? (
             <div className="notice" style={{ marginTop: 14 }}>
               <dl className="kv" style={{ gridTemplateColumns: "140px 1fr" }}>
-                <dt>You pay</dt><dd>{quote.pay}</dd>
-                <dt>You receive</dt><dd>{quote.receive}</dd>
-                <dt>Fee</dt><dd>{quote.fee}</dd>
+                <dt>You pay</dt><dd>{formatUnits(BigInt(quote.amountIn), inDecimals, 6)} {inSymbol}</dd>
+                <dt>You receive (est.)</dt><dd>~{formatUnits(BigInt(quote.amountOut), outDecimals, 6)} {outSymbol}</dd>
+                <dt>Quote fee</dt><dd>{formatUnits(BigInt(quote.fee), inDecimals, 6)} {inSymbol}</dd>
                 <dt>Slippage</dt><dd>{slippage}%</dd>
-                <dt>Price</dt><dd>${token.priceUsd.toFixed(4)} per {token.symbol}</dd>
+                <dt>Quote block</dt><dd className="mono small">{quote.blockNumber}</dd>
               </dl>
               <p className="small muted" style={{ marginBottom: 0 }}>
-                {APP_MODE === "demo"
-                  ? "Demo estimate from the sample price. A live quote comes from the curve contract and expires — always review the fresh quote before signing."
-                  : "Live quote from the curve contract. It expires — review the fresh quote before signing."}
+                Live quote from the curve contract. It expires — review the fresh quote before signing.
               </p>
             </div>
           ) : null}
+          {quoteError ? <div className="notice notice-red" style={{ marginTop: 12 }}>{quoteError}</div> : null}
 
           {error ? <div className="notice notice-red">{error}</div> : null}
-          {!connected && APP_MODE !== "demo" ? (
+          {planError ? <div className="notice notice-red">{planError}</div> : null}
+          {!connected ? (
             <div className="notice">Connect your wallet to see balances and trade. Your amount and side are kept.</div>
           ) : null}
           {wrongNetwork ? (
-            <div className="notice notice-amber">You are connected on the wrong network. Switch to {CHAIN_NAME} (91342) before trading.</div>
+            <div className="notice notice-amber">
+              You are connected on the wrong network. <button className="btn btn-sm" onClick={() => void switchToGiwa()}>Switch to {CHAIN_NAME} (91342)</button>
+            </div>
           ) : null}
 
-          <button className="btn btn-primary" style={{ width: "100%", justifyContent: "center", marginTop: 12 }} onClick={openReview}>
-            {primaryLabel}
+          <button
+            className="btn btn-primary"
+            style={{ width: "100%", justifyContent: "center", marginTop: 12 }}
+            onClick={() => void openReview()}
+            disabled={sending || !validAmount}
+          >
+            {sending ? "Planning…" : !connected ? "Connect wallet to trade" : wrongNetwork ? `Switch to ${CHAIN_NAME}` : "Review trade"}
           </button>
           <p className="small muted" style={{ textAlign: "center", marginTop: 8 }}>
-            {APP_MODE === "demo" ? "Demo mode: reviewing never sends a transaction." : "Review first — nothing is sent until you sign in your wallet."}
+            Review first — nothing is sent until you sign in your wallet.
           </p>
         </>
       )}
 
-      {reviewOpen && quote ? (
+      {reviewOpen && planned ? (
         <div role="dialog" aria-label="Review trade" style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
           <div className="card" style={{ width: 460, maxWidth: "100%" }}>
             <h2 style={{ marginTop: 0 }}>Review {side === "buy" ? "buy" : "sell"} — {token.symbol}</h2>
             <dl className="kv">
               <dt>Chain</dt><dd>{CHAIN_NAME} (91342)</dd>
               <dt>Token</dt><dd>{token.name} ({token.symbol}) · <span className="mono small">{token.address}</span></dd>
-              <dt>You pay</dt><dd>{quote.pay}</dd>
-              <dt>You receive</dt><dd>{quote.receive}</dd>
-              <dt>Fee</dt><dd>{quote.fee}</dd>
-              <dt>Slippage</dt><dd>{slippage}% — minimum received is calculated from this</dd>
-              <dt>Expiry</dt><dd>Quote is valid for this review only; a fresh quote is needed if you change anything</dd>
+              <dt>Curve</dt><dd className="mono small">{token.curve}</dd>
+              <dt>You pay</dt><dd>{formatUnits(BigInt(planned.quote.amountIn), inDecimals, 6)} {inSymbol}</dd>
+              <dt>You receive (est.)</dt><dd>~{formatUnits(BigInt(planned.quote.amountOut), outDecimals, 6)} {outSymbol}</dd>
+              <dt>Minimum received</dt><dd>{formatUnits(BigInt(planned.minimumAmountOut), outDecimals, 6)} {outSymbol} (at {slippage}% slippage)</dd>
+              <dt>Quote fee</dt><dd>{formatUnits(BigInt(planned.quote.fee), inDecimals, 6)} {inSymbol}</dd>
+              <dt>Value sent</dt><dd>{planned.value === "0" ? "0 (token approval flow)" : `${formatUnits(BigInt(planned.value), 18, 6)} ETH`}</dd>
+              {planned.approval ? (
+                <>
+                  <dt>Approval needed</dt><dd>Approve {formatUnits(BigInt(planned.approval.amount), inDecimals, 6)} {inSymbol} for <span className="mono small">{planned.approval.spender}</span> — a separate wallet confirmation, sent first.</dd>
+                </>
+              ) : null}
+              <dt>Expiry</dt><dd>Quote is valid for this review only; a fresh quote is needed if you change anything.</dd>
             </dl>
-            {APP_MODE === "demo" ? (
-              <div className="notice notice-amber">DEMO: confirming here only exercises the review flow. No wallet signature is requested and no transaction is sent.</div>
-            ) : (
-              <div className="notice">Your wallet will ask you to sign this exact trade. Check the amounts in your wallet before confirming.</div>
-            )}
+            <div className="notice">Your wallet will ask you to sign this exact trade. Check the amounts in your wallet before confirming.</div>
+            {error ? <div className="notice notice-red">{error}</div> : null}
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button className="btn" onClick={() => setReviewOpen(false)}>Back to edit</button>
-              {APP_MODE === "demo" ? (
-                <button className="btn btn-primary" onClick={() => void confirmDemo()}>Confirm demo review</button>
-              ) : (
-                <button className="btn btn-primary" onClick={() => setReviewOpen(false)}>Sign in wallet (coming from GIWA mode)</button>
-              )}
+              <button className="btn" onClick={() => setReviewOpen(false)} disabled={sending}>Back to edit</button>
+              <button className="btn btn-primary" onClick={() => void confirmTrade()} disabled={sending}>
+                {sending ? "Waiting for wallet…" : planned.approval ? "Approve & sign trade" : "Sign in wallet"}
+              </button>
             </div>
             <p className="small muted" style={{ marginTop: 10 }}>
               After a real trade, the receipt appears in <Link href="/activity">Activity</Link> with its hash and actual received amount.
